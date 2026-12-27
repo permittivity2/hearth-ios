@@ -32,7 +32,8 @@ struct DriveFolder: View {
     @State private var showPhotos = false
     @State private var naming: Naming?
     @State private var nameText = ""
-    @State private var shareLink: String?
+    @State private var sharing: Shareable?
+    @State private var shareNotice: String?
     @State private var tick = 0
 
     enum Naming: Identifiable { case newFolder, rename(DriveItem)
@@ -69,6 +70,9 @@ struct DriveFolder: View {
                     Button(role: .destructive) { Task { await trash(item) } } label: { Label("Trash", systemImage: "trash") }
                     Button { nameText = item.name; naming = .rename(item) } label: { Label("Rename", systemImage: "pencil") }.tint(Theme.accent)
                 }
+                .swipeActions(edge: .leading) {
+                    Button { Task { await share(item) } } label: { Label("Share", systemImage: "square.and.arrow.up") }.tint(.blue)
+                }
             }
         }
         .hearthList()
@@ -104,10 +108,9 @@ struct DriveFolder: View {
             Button("Cancel", role: .cancel) { naming = nil }
             Button("OK") { let n = naming; naming = nil; Task { await applyName(n) } }.accessibilityIdentifier("nameOK")
         }
-        .alert("Share link", isPresented: Binding(get: { shareLink != nil }, set: { if !$0 { shareLink = nil } })) {
-            Button("Copy") { UIPasteboard.general.string = shareLink; shareLink = nil }
-            Button("Close", role: .cancel) { shareLink = nil }
-        } message: { Text(shareLink ?? "") }
+        .sheet(item: $sharing) { s in
+            ActivityView(items: s.items).presentationDetents([.medium, .large]).ignoresSafeArea()
+        }
     }
 
     private var namingTitle: String {
@@ -123,7 +126,11 @@ struct DriveFolder: View {
             Button { Task { await open(item) } } label: { Label("Open", systemImage: "eye") }
             Button { Task { await save(item) } } label: { Label("Save to Downloads", systemImage: "arrow.down.circle") }
         }
-        Button { Task { await share(item) } } label: { Label("Share link", systemImage: "link") }
+        Button { Task { await share(item) } } label: { Label("Share a link…", systemImage: "link") }
+            .accessibilityIdentifier("shareLinkButton")
+        if !item.isDir {
+            Button { Task { await sendCopy(item) } } label: { Label("Send a copy…", systemImage: "square.and.arrow.up") }
+        }
         Button { nameText = item.name; naming = .rename(item) } label: { Label("Rename", systemImage: "pencil") }
         Button(role: .destructive) { Task { await trash(item) } } label: { Label("Trash", systemImage: "trash") }
     }
@@ -209,12 +216,21 @@ struct DriveFolder: View {
         catch { self.error = userMessage(error) }
     }
 
+    /// drive-share: a public link (7 days), handed to iOS's share sheet; the suite's notice says for how long.
     private func share(_ item: DriveItem) async {
         guard let api = model.api else { return }
+        busy = String(localized: "Making a link to \(item.name)"); progress = nil
+        defer { busy = nil }
         do {
             let r = try await api.driveShare(id: item.id)
-            shareLink = r.url ?? r.notice
+            guard let s = r.url, let url = URL(string: s) else { self.error = r.notice ?? String(localized: "The suite made no link."); return }
+            sharing = Shareable(items: [url])
         } catch { self.error = userMessage(error) }
+    }
+
+    /// The file itself, downloaded, to iOS's share sheet (Messages, Mail, AirDrop, Save to Files).
+    private func sendCopy(_ item: DriveItem) async {
+        if let u = await download(item) { sharing = Shareable(items: [u]) }
     }
 }
 

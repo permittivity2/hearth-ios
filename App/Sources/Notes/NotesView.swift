@@ -114,6 +114,15 @@ struct NoteDetail: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let n = note {
+                // the suite's API has no share link for a note (no notes-share ability): the note's text goes to
+                // iOS's share sheet as it is
+                ToolbarItem(placement: .primaryAction) {
+                    ShareLink(item: NoteText.shareable(title: n.title, body: n.body), subject: Text(n.title ?? "")) {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .accessibilityLabel("Share")
+                    .accessibilityIdentifier("shareNoteButton")
+                }
                 ToolbarItem(placement: .primaryAction) {
                     Button("Edit") { editing = NoteEdit(id: n.noteId, revision: n.revision ?? 0, title: n.title ?? "", body: n.body ?? "") }
                         .accessibilityIdentifier("editNoteButton")
@@ -167,6 +176,7 @@ struct NoteEditor: View {
     @State var edit: NoteEdit
     @State private var error: String?
     @State private var saving = false
+    @FocusState private var bodyFocused: Bool
 
     var body: some View {
         NavigationStack {
@@ -176,9 +186,13 @@ struct NoteEditor: View {
                     .padding()
                     .accessibilityIdentifier("noteTitleField")
                 Divider()
+                // the editor fills what the keyboard leaves (SwiftUI's keyboard safe area: nothing here ignores it),
+                // and scrolls the line being typed into view; a drag down or Done puts the keyboard away
                 TextEditor(text: $edit.body)
                     .font(.body.monospaced())
                     .scrollContentBackground(.hidden)
+                    .scrollDismissesKeyboard(.interactively)
+                    .focused($bodyFocused)
                     .padding(.horizontal)
                     .accessibilityLabel("Note text (Markdown)")
                     .accessibilityIdentifier("noteBodyEditor")
@@ -189,6 +203,10 @@ struct NoteEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") { bodyFocused = false }.accessibilityIdentifier("keyboardDone")
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { Task { await save() } }.disabled(saving).accessibilityIdentifier("saveNoteButton")
                 }
@@ -209,5 +227,14 @@ struct NoteEditor: View {
             }
             dismiss()
         } catch { self.error = userMessage(error) }
+    }
+}
+
+enum NoteText {
+    /// A note as text for the share sheet: the title as a heading line, then the body as written.
+    static func shareable(title: String?, body: String?) -> String {
+        let t = (title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let b = body ?? ""
+        return t.isEmpty ? b : "\(t)\n\n\(b)"
     }
 }
