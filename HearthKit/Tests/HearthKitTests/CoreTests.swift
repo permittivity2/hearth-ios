@@ -7,7 +7,7 @@ import Foundation
     @Test func normalizesWhatPeopleType() throws {
         #expect(try Suite.normalizeBaseDomain("Example.COM") == "example.com")
         #expect(try Suite.normalizeBaseDomain("https://account.example.com/app") == "example.com")
-        #expect(try Suite.normalizeBaseDomain("login.mailmasker.dev") == "mailmasker.dev")
+        #expect(try Suite.normalizeBaseDomain("login.example.net") == "example.net")
         #expect(try Suite.normalizeBaseDomain("ann@example.org") == "example.org")
         #expect(try Suite.normalizeBaseDomain("api.co.uk") == "co.uk")
         #expect(throws: Suite.InvalidDomain.self) { try Suite.normalizeBaseDomain("localhost") }
@@ -15,17 +15,17 @@ import Foundation
     }
 
     @Test func derivesTheAddresses() throws {
-        let s = try Suite.of("mailmasker.dev")
-        #expect(s.apiBase.absoluteString == "https://api.mailmasker.dev/")
+        let s = try Suite.of("example.net")
+        #expect(s.apiBase.absoluteString == "https://api.example.net/")
         #expect(s.api("/api/v1/mail/messages", query: [URLQueryItem(name: "q", value: "a+b c")]).absoluteString
-                == "https://api.mailmasker.dev/api/v1/mail/messages?q=a%2Bb%20c")
+                == "https://api.example.net/api/v1/mail/messages?q=a%2Bb%20c")
     }
 }
 
 @Suite struct ConnectLinkTests {
     @Test func httpsLink() {
-        let l = ConnectLink.parse(URL(string: "https://account.mailmasker.dev/app/connect?u=app-ios%40mailmasker.dev")!)
-        #expect(l == ConnectLink(baseDomain: "mailmasker.dev", email: "app-ios@mailmasker.dev"))
+        let l = ConnectLink.parse(URL(string: "https://account.example.net/app/connect?u=ann%40example.net")!)
+        #expect(l == ConnectLink(baseDomain: "example.net", email: "ann@example.net"))
     }
     @Test func schemeLink() {
         #expect(ConnectLink.parse(URL(string: "hearth://connect?bd=Example.org&u=ann@example.org")!) == ConnectLink(baseDomain: "example.org", email: "ann@example.org"))
