@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// The tabs follow the suite's index: Mail, Drive, Notes when it lists them, Chat the day it does, Settings always.
+/// The tabs follow the suite's index: Mail (its badge the inbox's unread count), Drive, Notes and Search when it lists
+/// them, Chat the day it does, Settings always.
 /// On an iPad (iOS 18) the tab bar becomes a sidebar.
 struct MainView: View {
     @Environment(AppModel.self) private var model
@@ -12,12 +13,16 @@ struct MainView: View {
         TabView(selection: $tab) {
             if showAll || index.hasMail {
                 MailRoot().tabItem { Label("Mail", systemImage: "envelope") }.tag("mail")
+                    .badge(model.mail.inboxUnread)
             }
             if showAll || index.hasDrive {
                 DriveRoot().tabItem { Label("Drive", systemImage: "folder") }.tag("drive")
             }
             if showAll || index.hasNotes {
                 NotesRoot().tabItem { Label("Notes", systemImage: "note.text") }.tag("notes")
+            }
+            if showAll || index.hasSearch {
+                SearchView().tabItem { Label("Search", systemImage: "magnifyingglass") }.tag("search")
             }
             if index.hasChat {
                 ChatView().tabItem { Label("Chat", systemImage: "bubble.left.and.bubble.right") }.tag("chat")

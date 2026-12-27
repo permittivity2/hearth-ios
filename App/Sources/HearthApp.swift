@@ -1,6 +1,7 @@
 import SwiftUI
 import UserNotifications
 import HearthAPI
+import HearthCache
 
 @main
 struct HearthApp: App {
@@ -13,7 +14,7 @@ struct HearthApp: App {
             RootView()
                 .environment(model)
                 .tint(Theme.tint)
-                .preferredColorScheme(.dark)
+                .preferredColorScheme(model.appearance.colorScheme)
                 .task { await model.start() }
                 .onOpenURL { model.handle(url: $0) }
         }
@@ -33,6 +34,16 @@ struct HearthApp: App {
             await model.flushOutbox()
             await model.scheduleBackgroundCheck()
         }
+    }
+}
+
+extension Appearance {
+    /// nil: as the system is.
+    var colorScheme: ColorScheme? {
+        switch self { case .system: nil; case .light: .light; case .dark: .dark }
+    }
+    var label: LocalizedStringKey {
+        switch self { case .system: "System"; case .light: "Light"; case .dark: "Dark" }
     }
 }
 

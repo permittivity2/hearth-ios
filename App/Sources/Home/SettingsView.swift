@@ -1,5 +1,7 @@
 import SwiftUI
 import HearthAPI
+import HearthAuth
+import HearthCache
 
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
@@ -18,6 +20,25 @@ struct SettingsView: View {
                     if let suite = model.api?.suite {
                         Link("Account page", destination: suite.accountBase)
                     }
+                }
+                .hearthRow()
+                Section {
+                    Picker("Appearance", selection: Binding(get: { model.appearance }, set: { model.appearance = $0 })) {
+                        ForEach(Appearance.allCases) { Text($0.label).tag($0) }
+                    }
+                    .accessibilityIdentifier("appearancePicker")
+                } header: { Text("Look") } footer: {
+                    Text("System follows the light or dark setting of this device.")
+                }
+                .hearthRow()
+                Section {
+                    Picker("Sign-in sheet", selection: Binding(get: { model.signInMode }, set: { model.signInMode = $0 })) {
+                        Text("Private").tag(SignInMode.private)
+                        Text("Shared with Safari").tag(SignInMode.safari)
+                    }
+                    .accessibilityIdentifier("signInModePicker")
+                } header: { Text("Next sign-in") } footer: {
+                    SignInModeFooter(mode: model.signInMode)
                 }
                 .hearthRow()
                 Section {
@@ -69,6 +90,19 @@ struct SettingsView: View {
                 lockOn = model.lock.enabled
                 model.refreshOutboxCount()
             }
+        }
+    }
+}
+
+/// What each sign-in sheet means, in words (Settings and the onboarding).
+struct SignInModeFooter: View {
+    let mode: SignInMode
+    var body: some View {
+        switch mode {
+        case .private:
+            Text("Private: the suite's sign-in page opens on its own, with no question from iOS first. It shares nothing with Safari, so you type your password (and your second factor, if you have one) each time you sign in. The app then stays signed in.")
+        case .safari:
+            Text("Shared with Safari: iOS first asks whether the app may use the suite's login address (tap Continue). The page shares Safari's cookies, so if you are signed in there, or Safari is a browser your suite trusts, you skip the password or the second factor.")
         }
     }
 }

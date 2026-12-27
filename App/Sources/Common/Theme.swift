@@ -1,15 +1,26 @@
 import SwiftUI
 
-/// The suite's dark skin: a near-black ground, raised cards, one accent (from the xcconfig).
+/// The suite's skin in two shades: a near-black ground with raised cards (dark), or a pale ground with white cards
+/// (light); one accent (from the xcconfig). Which one shows is the person's choice in Settings (`Appearance`: as the
+/// system is, by default); every colour here follows it.
 enum Theme {
-    static let background = Color(red: 0.043, green: 0.043, blue: 0.047)
-    static let card = Color(red: 0.09, green: 0.094, blue: 0.106)
-    static let cardRaised = Color(red: 0.13, green: 0.137, blue: 0.153)
-    static let secondaryText = Color(white: 0.62)
-    static let danger = Color(red: 0.86, green: 0.36, blue: 0.33)
+    static let background = dynamic(dark: Color(red: 0.043, green: 0.043, blue: 0.047), light: Color(red: 0.949, green: 0.949, blue: 0.965))
+    static let card = dynamic(dark: Color(red: 0.09, green: 0.094, blue: 0.106), light: .white)
+    static let cardRaised = dynamic(dark: Color(red: 0.13, green: 0.137, blue: 0.153), light: Color(red: 0.91, green: 0.91, blue: 0.93))
+    static let secondaryText = dynamic(dark: Color(white: 0.62), light: Color(white: 0.38))
+    static let danger = dynamic(dark: Color(red: 0.86, green: 0.36, blue: 0.33), light: Color(red: 0.75, green: 0.2, blue: 0.17))
+    static let separator = dynamic(dark: Color.white.opacity(0.08), light: Color.black.opacity(0.1))
     static let accent = Color(hex: AppConfig.accentHex) ?? Color(red: 0.29, green: 0.365, blue: 0.43)
-    /// The accent lifted for text and icons on the dark ground (the stock slate is too dark to read as a tint).
-    static let tint = accent.blend(.white, 0.45)
+    /// The accent for text and icons: lifted on the dark ground (the stock slate is too dark to read there), a
+    /// little deeper on the light one.
+    static let tint = dynamic(dark: accent.blend(.white, 0.45), light: accent.blend(.black, 0.1))
+    /// The unread dot: the tint, a touch brighter so it reads at 10 points.
+    static let unread = dynamic(dark: accent.blend(.white, 0.55), light: accent.blend(.black, 0.05))
+
+    static func dynamic(dark: Color, light: Color) -> Color {
+        let d = UIColor(dark), l = UIColor(light)
+        return Color(UIColor { $0.userInterfaceStyle == .dark ? d : l })
+    }
 }
 
 extension Color {
@@ -39,7 +50,7 @@ struct CardStyle: ViewModifier {
 extension View {
     func card() -> some View { modifier(CardStyle()) }
 
-    /// The skin on a list: the dark ground behind the rows, cards for the rows.
+    /// The skin on a list: the ground behind the rows, cards for the rows.
     func hearthList() -> some View {
         self.scrollContentBackground(.hidden).background(Theme.background)
     }
@@ -87,5 +98,19 @@ struct EmptyState: View {
 
 /// A row's chrome inside a skinned list.
 extension View {
-    func hearthRow() -> some View { self.listRowBackground(Theme.card).listRowSeparatorTint(Color.white.opacity(0.08)) }
+    func hearthRow() -> some View { self.listRowBackground(Theme.card).listRowSeparatorTint(Theme.separator) }
+}
+
+/// iOS's share sheet for what the app fetched first (a drive link, a downloaded file).
+struct Shareable: Identifiable {
+    let id = UUID()
+    let items: [Any]
+}
+
+struct ActivityView: UIViewControllerRepresentable {
+    let items: [Any]
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
