@@ -40,15 +40,16 @@ final class AppModel {
     init() {
         let keychain = KeychainStore(service: AppConfig.bundleId + ".session")
         sessionStore = SessionStore(store: keychain)
-        sessions = SessionManager(store: sessionStore, endpoints: endpoints)
         // the copy on the device; an in-memory one when the store cannot open (it is only a copy)
         cache = (try? Cache()) ?? (try! Cache(inMemory: true))
+        // `-HearthResetState` (the UI tests): a fresh install's state -- before the session manager reads the Keychain
         if ProcessInfo.processInfo.arguments.contains("-HearthResetState") {
             sessionStore.clearSession()
             cache.clearAll()
             UserDefaults.standard.removeObject(forKey: "lockEnabled")
             UserDefaults.standard.removeObject(forKey: "notifyNewMail")
         }
+        sessions = SessionManager(store: sessionStore, endpoints: endpoints)
         monitor.pathUpdateHandler = { [weak self] path in
             Task { @MainActor in
                 guard let self else { return }

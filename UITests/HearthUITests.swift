@@ -44,7 +44,9 @@ final class HearthUITests: XCTestCase {
 
     func test00_onboardingAndConnectLink() throws {
         let app = launch(reset: true)
-        XCTAssertTrue(app.textFields["domainField"].waitForExistence(timeout: 10))
+        // the first launch after an install can take a while on a cold Simulator
+        if !app.textFields["domainField"].waitForExistence(timeout: 30) { shot("fail-onboarding") }
+        XCTAssertTrue(app.textFields["domainField"].exists, describe(app))
         XCTAssertFalse(app.buttons["signInButton"].isEnabled)
         shot("01-onboarding")
         // the connect link fills the suite and the address
