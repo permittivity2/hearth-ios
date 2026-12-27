@@ -12,6 +12,9 @@ struct MailList: View {
     let folders: [Mailbox]
     @Binding var selection: MailSelection?
     @Binding var compose: ComposeDraft?
+    /// The iPad's split view: the list column is too narrow beside Select and Write for the account control, so it
+    /// heads the list there.
+    var inSplit = false
 
     @State private var updated: Date?
     @State private var error: String?
@@ -66,11 +69,14 @@ struct MailList: View {
         .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
         .toolbar {
             // the active account, beside the folder button (`AccountSwitcher`)
-            if #available(iOS 26.0, *) {
-                ToolbarItem(placement: .topBarLeading) { AccountSwitcher(maxWidth: switcherWidth) }
-                    .sharedBackgroundVisibility(.hidden)
-            } else {
-                ToolbarItem(placement: .topBarLeading) { AccountSwitcher(maxWidth: switcherWidth) }
+            // (an iPad's list column is too narrow beside Select and Write: there it heads the list instead)
+            if !inSplit {
+                if #available(iOS 26.0, *) {
+                    ToolbarItem(placement: .topBarLeading) { AccountSwitcher(maxWidth: switcherWidth) }
+                        .sharedBackgroundVisibility(.hidden)
+                } else {
+                    ToolbarItem(placement: .topBarLeading) { AccountSwitcher(maxWidth: switcherWidth) }
+                }
             }
             ToolbarItemGroup(placement: .primaryAction) {
                 if editing {
@@ -137,6 +143,12 @@ struct MailList: View {
     private func stopEditing() { editing = false; picked = [] }
 
     @ViewBuilder private var rows: some View {
+            if inSplit && !editing {
+                AccountSwitcher(maxWidth: max(width - 48, 56))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 4, trailing: 16))
+            }
             if model.outboxCount > 0 && !editing {
                 Button { showOutbox = true } label: {
                     Label("\(model.outboxCount) waiting in the outbox", systemImage: "tray.and.arrow.up")

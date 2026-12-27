@@ -64,7 +64,7 @@ struct MailRoot: View {
                 .onChange(of: folder) { _, _ in compactColumn = .content; visibility = .doubleColumn }
                 .navigationTitle("Folders")
         } content: {
-            MailList(mailbox: folder, folders: folders, selection: $selection, compose: $compose)
+            MailList(mailbox: folder, folders: folders, selection: $selection, compose: $compose, inSplit: true)
                 .id(folder)
         } detail: {
             if let selection {
