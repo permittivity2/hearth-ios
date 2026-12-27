@@ -144,7 +144,12 @@ final class AppModel {
             let request = AuthorizationRequest(oauth: found.oauth, suite: suite, clientId: clientId, redirectUri: redirect, loginHint: hint)
             let web = WebSignIn(ephemeral: signInMode == .private)
             webSignIn = web
-            guard let callback = try await web.run(request) else { return }
+            guard let callback = try await web.run(request) else {
+                // closed without an answer: perhaps the login did not know this app any more (its client removed
+                // at the suite); the next attempt registers it again
+                sessionStore.forgetClientId(for: suite.baseDomain, redirect: redirect)
+                return
+            }
             switch request.parse(callback: callback) {
             case .denied(let why):
                 signInError = why
@@ -172,6 +177,8 @@ final class AppModel {
     }
 
     private func signedOutByServer() async {
+        // the refresh was refused: the app was disconnected, or its client removed; register afresh next time
+        if let bd = baseDomain { sessionStore.forgetClientId(for: bd, redirect: AppConfig.redirectURI) }
         clearLocal()
         signInError = String(localized: "The suite signed this app out (it was disconnected on the account page, or the sign-in aged out). Sign in again.")
     }

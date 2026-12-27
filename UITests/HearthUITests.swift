@@ -96,7 +96,19 @@ final class HearthUITests: XCTestCase {
         let mailList = app.descendants(matching: .any)["mailList"]
         var signedIn = false, allowed = false
         let deadline = Date().addingTimeInterval(120)
+        var retried = false
         while !mailList.exists && Date() < deadline {
+            // a client the suite removed: the login says so in the sheet; closing it makes the app register afresh
+            if !retried, safari.staticTexts["Unknown OAuth client."].exists || app.staticTexts["Unknown OAuth client."].exists {
+                shot("03b-unknown-client-\(mode)")
+                let close = safari.buttons["Cancel"].exists ? safari.buttons["Cancel"] : safari.buttons["Close"]
+                if close.exists { close.tap() } else { app.buttons["Close"].firstMatch.tap() }
+                sleep(2)
+                app.buttons["signInButton"].tap()
+                if cont.waitForExistence(timeout: 5) { cont.tap() }
+                retried = true
+                print("SIGNIN-PROOF stale client: closed and signed in again")
+            }
             for host in [app, safari] {
                 let pass = host.secureTextFields.firstMatch
                 let allow = host.webViews.buttons["Allow"].firstMatch
@@ -358,7 +370,9 @@ final class HearthUITests: XCTestCase {
     /// The number on the Mail tab's badge (0 when none).
     func mailBadge(_ app: XCUIApplication) -> Int {
         let t = app.tabBars.buttons["Mail"].exists ? app.tabBars.buttons["Mail"] : app.buttons["Mail"].firstMatch
-        let v = (t.value as? String) ?? ""
+        // an iPhone's tab bar says it in the value, an iPad's top bar in the label
+        let v = ((t.value as? String) ?? "") + " " + t.label
+        print("BADGE-RAW value=\(t.value ?? "nil") label=\(t.label)")
         return Int(v.filter(\.isNumber)) ?? 0
     }
 
@@ -446,11 +460,20 @@ final class HearthUITests: XCTestCase {
             app.buttons["folderMenu"].tap()
             app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Archive'")).firstMatch.tap()
         } else {
-            app.descendants(matching: .any)["folder-Archive"].firstMatch.tap()
+            // the folders column is hidden beside a message: one of the sidebar buttons shows it
+            let archive = app.descendants(matching: .any)["folder-Archive"].firstMatch
+            let toggles = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'sidebar'")).allElementsBoundByIndex
+            for t in toggles.reversed() where !archive.exists {
+                if t.isHittable { t.tap(); _ = archive.waitForExistence(timeout: 3) }
+            }
+            XCTAssertTrue(archive.exists, describe(app))
+            archive.tap()
         }
         waitForRows(app, [a, b, c])
         app.buttons["selectButton"].tap()
         for s in [a, b, c] { row(app, s).tap() }
+        shot("36a-archive-selected")
+        XCTAssertTrue(app.buttons["bulkDelete"].waitForExistence(timeout: 5), describe(app))
         app.buttons["bulkDelete"].tap()
         expectation(for: gone, evaluatedWith: row(app, b))
         waitForExpectations(timeout: 2)

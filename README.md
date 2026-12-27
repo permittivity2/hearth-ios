@@ -97,13 +97,20 @@ Proven on macmini001's Simulators (iPhone 18 Pro and iPad Pro 11-inch, iOS 27.3)
 (mailmasker.dev, hearthd 0.111.1): the registration, the **real sign-in** through iOS's consent alert, the login page
 and the suite's consent page, the callback, the lists, sending and reading mail, notes, drive folders, Quick Look of
 an image and a PDF, the offline copy and the outbox sending after it, the local notification of a new mail (raised
-by the foreground check), the lock's system prompt.
+by the foreground check), the lock's system prompt. 0.2.0 (both Simulators, `test10`-`test14`): a message opened and left is read at once with the
+Mail badge one less (iPhone: 16 to 15 read from the tab), swipe right shows "Archive?" and only its tap archives,
+the row gone within two seconds, Select with Read, Unread, Archive and Delete (and a refresh after the delete does
+not bring them back), Light and Dark, the share sheet with a drive link and with a note's text, the Search tab
+opening a note, and both sign-in sheets (`HEARTH_SIGNIN_MODE=private|safari`).
 
 Not provable without an iPhone, and so **not proven**: Face ID itself (the Simulator asks for the passcode), the
 **background refresh** (`BGAppRefreshTask` runs when iOS decides; the Simulator does not schedule it on its own),
 the Keychain after a reboot and before the first unlock, the camera (the QR scanner is coded with VisionKit's
 `DataScannerViewController` but the Simulator has no camera: the connect link is opened with `simctl openurl`
-instead), Photos and Files pickers with real libraries, an upload of more than 64 MB on a phone network, push.
+instead), Photos and Files pickers with real libraries, an upload of more than 64 MB on a phone network, push,
+and the note editor against the on-screen keyboard: the Simulators here type through a simulated hardware keyboard,
+so the software keyboard never rises (the editor ends at the bottom of the safe area, measured; SwiftUI's keyboard
+avoidance is left on and a keyboard Done button is there).
 
 ## Decisions
 Made where the plan left it open (`tracker/open/2026-12-19_feature_apple-app/plan.md` in the Hearth project):
@@ -117,6 +124,9 @@ Made where the plan left it open (`tracker/open/2026-12-19_feature_apple-app/pla
   The alert confused people and the private sheet asks the password once per install, so private wins; the setting
   keeps the other for someone whose suite asks a second factor and who keeps Safari trusted. `-HearthSignInMode
   private|safari` sets it for one launch (the tests).
+- **A client the suite removed is registered again**: the login answers "Unknown OAuth client." inside the sheet,
+  which the app cannot read, so closing the sheet without an answer (or a refused refresh) forgets the stored client
+  id and the next Sign in registers afresh (found on the iPad Simulator after its 0.1.0 client was removed).
 - **Mail changes show at once** (`HearthCache/MailState.swift`): read/unread, archive, move and delete change the
   list, the folder's counts, the tab's badge and the app icon's badge (when notifications are allowed) before the
   suite answers, one call per message; a refusal puts the message back and says so over the list; a page the suite

@@ -167,5 +167,14 @@ actor CountingTokens: AccessTokenProvider {
         store.saveClientId("app_a", for: "a.org", redirect: "x:/r")
         #expect(store.clientId(for: "a.org", redirect: "x:/r") == "app_a")
         #expect(store.clientId(for: "b.org", redirect: "x:/r") == nil)
+        store.forgetClientId(for: "a.org", redirect: "x:/r")
+        #expect(store.clientId(for: "a.org", redirect: "x:/r") == nil)
+    }
+
+    @Test func signInModeDefaultsToPrivate() {
+        #expect(SignInMode(stored: nil) == .private)
+        #expect(SignInMode(stored: "safari") == .safari)
+        #expect(SignInMode(stored: "x").ephemeral)
+        #expect(!SignInMode.safari.ephemeral)
     }
 }

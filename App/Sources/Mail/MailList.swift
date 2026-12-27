@@ -88,8 +88,8 @@ struct MailList: View {
         HStack {
             bulk("Read", "envelope.open", id: "bulkRead") { await model.setSeen(true, uids: $0, in: mailbox) }
             bulk("Unread", "envelope.badge", id: "bulkUnread") { await model.setSeen(false, uids: $0, in: mailbox) }
-            if !isArchive { bulk("Archive", "archivebox", id: "bulkArchive") { await model.archive(uids: $0, from: mailbox) } }
-            bulk("Delete", "trash", id: "bulkDelete", role: .destructive) { await model.delete(uids: $0, from: mailbox) }
+            if !isArchive { bulk("Archive", "archivebox", id: "bulkArchive") { leaving($0); await model.archive(uids: $0, from: mailbox) } }
+            bulk("Delete", "trash", id: "bulkDelete", role: .destructive) { leaving($0); await model.delete(uids: $0, from: mailbox) }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
@@ -109,6 +109,11 @@ struct MailList: View {
     }
 
     private var isArchive: Bool { mailbox == model.mail.archiveFolder }
+
+    /// A message shown beside the list (an iPad) that leaves the list is no longer shown.
+    private func leaving(_ uids: [Int64]) {
+        if let sel = selection, sel.mailbox == mailbox, uids.contains(sel.uid) { selection = nil }
+    }
 
     private func stopEditing() { editing = false; picked = [] }
 
@@ -177,7 +182,7 @@ struct MailList: View {
             .tag(MailSelection(mailbox: mailbox, uid: h.uid))
             .hearthRow()
             .swipeActions(edge: .trailing) {
-                Button(role: .destructive) { Task { await model.delete(uids: [h.uid], from: mailbox) } } label: { Label("Trash", systemImage: "trash") }
+                Button(role: .destructive) { leaving([h.uid]); Task { await model.delete(uids: [h.uid], from: mailbox) } } label: { Label("Trash", systemImage: "trash") }
                 Button { Task { await model.setSeen(!h.isSeen, uids: [h.uid], in: mailbox) } } label: {
                     Label(h.isSeen ? "Unread" : "Read", systemImage: h.isSeen ? "envelope.badge" : "envelope.open")
                 }.tint(Theme.accent)
@@ -186,7 +191,7 @@ struct MailList: View {
             // swipe right: the revealed button asks, and only a tap on it archives (a full swipe does nothing)
             .swipeActions(edge: .leading, allowsFullSwipe: false) {
                 if !isArchive {
-                    Button { Task { await model.archive(uids: [h.uid], from: mailbox) } } label: {
+                    Button { leaving([h.uid]); Task { await model.archive(uids: [h.uid], from: mailbox) } } label: {
                         Label("Archive?", systemImage: "archivebox")
                     }
                     .tint(.green)
@@ -202,9 +207,9 @@ struct MailList: View {
                     Task { await model.setSeen(!h.isSeen, uids: [h.uid], in: mailbox) }
                 }
                 if !isArchive {
-                    Button("Archive", systemImage: "archivebox") { Task { await model.archive(uids: [h.uid], from: mailbox) } }
+                    Button("Archive", systemImage: "archivebox") { leaving([h.uid]); Task { await model.archive(uids: [h.uid], from: mailbox) } }
                 }
-                Button("Delete", systemImage: "trash", role: .destructive) { Task { await model.delete(uids: [h.uid], from: mailbox) } }
+                Button("Delete", systemImage: "trash", role: .destructive) { leaving([h.uid]); Task { await model.delete(uids: [h.uid], from: mailbox) } }
             }
     }
 

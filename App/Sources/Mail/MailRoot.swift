@@ -53,7 +53,8 @@ struct MailRoot: View {
     private var split: some View {
         NavigationSplitView(columnVisibility: $visibility, preferredCompactColumn: $compactColumn) {
             FolderList(folders: folders, selection: Binding(get: { folder }, set: { if let v = $0 { folder = v } }))
-                .onChange(of: folder) { _, _ in compactColumn = .content }
+                // a folder picked: its list in front (the folders' overlay closes on an iPad in portrait)
+                .onChange(of: folder) { _, _ in compactColumn = .content; visibility = .doubleColumn }
                 .navigationTitle("Folders")
         } content: {
             MailList(mailbox: folder, folders: folders, selection: $selection, compose: $compose)

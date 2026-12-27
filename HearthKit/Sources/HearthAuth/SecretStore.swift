@@ -101,4 +101,9 @@ public struct SessionStore: Sendable {
     public func saveClientId(_ id: String, for baseDomain: String, redirect: String) {
         try? store.write("client:\(baseDomain):\(redirect)", Data(id.utf8))
     }
+    /// The next sign-in registers the app again: the suite may have removed the client (the login then answers
+    /// "Unknown OAuth client." in the sheet, which the app cannot read).
+    public func forgetClientId(for baseDomain: String, redirect: String) {
+        store.delete("client:\(baseDomain):\(redirect)")
+    }
 }
