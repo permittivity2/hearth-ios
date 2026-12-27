@@ -1,0 +1,15 @@
+// The one file a fork changes (docs/forking.md). Nothing else in the code names a suite or a brand.
+
+// The name under the icon and on the sign-in sheet.
+HEARTH_APP_NAME = Hearth
+// The bundle id, and the OAuth redirect scheme (<bundle id>:/oauth2redirect): a fork changes it.
+HEARTH_BUNDLE_ID = com.silverliningsllc.hearth
+// The suite offered first on the onboarding screen (empty: the person types one).
+HEARTH_DEFAULT_BASE_DOMAIN =
+// The accent colour, #rrggbb.
+HEARTH_ACCENT = #4a5d6e
+// Where About points ("/$()/" keeps the xcconfig from reading // as a comment).
+HEARTH_SOURCE_URL = https:/$()/github.com/permittivity2/hearth-ios
+
+MARKETING_VERSION = 0.1.0
+CURRENT_PROJECT_VERSION = 1

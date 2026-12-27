@@ -1,0 +1,632 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		04B18E96F0E30DE2088F7AD2 /* HearthAPI in Frameworks */ = {isa = PBXBuildFile; productRef = 4B503FB239DDD01ABCA41098 /* HearthAPI */; };
+		1482A27D88F57EDA31F182C3 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 5FA859F92C601883116773BC /* Localizable.xcstrings */; };
+		2433AB7452F6BE6D179D0DCD /* HearthAuth in Frameworks */ = {isa = PBXBuildFile; productRef = 359CD04DFF58543C70EE8C3C /* HearthAuth */; };
+		2856F533E33435F0460F9926 /* AppConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63150A10E584F749CC682869 /* AppConfig.swift */; };
+		292B74C678DD71B0E177F44E /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C3A9B754250A7BEBA720AC2 /* OnboardingView.swift */; };
+		355601A06398DB73AEDDB03E /* MainView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2904CEAA36DE2D01E444EF7 /* MainView.swift */; };
+		4991AA080875960C2EF7C767 /* HearthUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D403D0F42E0D963FF53490CE /* HearthUITests.swift */; };
+		518DD81C0305672DA4623E68 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57ABB77CC3ECEBA93287F515 /* Theme.swift */; };
+		545A81A3D90CCF8B914A7922 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 914EB7B564FE660244F30965 /* AppModel.swift */; };
+		58D0B028ED486ABB62427167 /* MailRoot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39202D271748537F74977627 /* MailRoot.swift */; };
+		597068DD9C1EA52A5AB6856F /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CEBC07916EE4391A079A26A /* SettingsView.swift */; };
+		5F4F62940B29E832F7A1514F /* QRScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DBFD4D2D2679885CAEECABD /* QRScanner.swift */; };
+		7B1614ED8630B5487EE74B84 /* Format.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C68B2CB734F2493522D640E /* Format.swift */; };
+		7B73FCF5CA689EECA65A9577 /* HearthApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97F6E6644BA285C71A5F1EE9 /* HearthApp.swift */; };
+		874101BB30D4CB3DDDDFF819 /* LockView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C95E4F424BB1F882EE0B7 /* LockView.swift */; };
+		AB391F49F95AAF101816D808 /* ComposeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F67A50026AF720215B5139DA /* ComposeView.swift */; };
+		BA8760233DAFB2AA4BDCB6CB /* DriveView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F45434ED54FCC306E7E2B68 /* DriveView.swift */; };
+		BC0733B346350EEA545E4BDA /* HearthCache in Frameworks */ = {isa = PBXBuildFile; productRef = 4FDDE3AD85245D9989B39487 /* HearthCache */; };
+		BC5F64B5DDA1ACC0D6C5A670 /* MessageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAAF04C260FE4567B0F8AE9D /* MessageView.swift */; };
+		C8D1C5B3DE735F39E74EA795 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 4D691D6F8B9BE09798119578 /* Assets.xcassets */; };
+		DE210DA5F55A4F706BC4104D /* NotesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7876DB9DB245662DE158B90E /* NotesView.swift */; };
+		F320A3EC76839148901511C6 /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83E0F1639918063126F2E303 /* ChatView.swift */; };
+		FED60E2DBFAE9647BF24E25B /* MailList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26DC390E52642030E8D32DB0 /* MailList.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		5A2AE6BA8EC7F55E265EA1DB /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 74F50A572083448637AD5668 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = ABA944F29E0E685433BF1BB9;
+			remoteInfo = Hearth;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		26DC390E52642030E8D32DB0 /* MailList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailList.swift; sourceTree = "<group>"; };
+		2C68B2CB734F2493522D640E /* Format.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Format.swift; sourceTree = "<group>"; };
+		39202D271748537F74977627 /* MailRoot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailRoot.swift; sourceTree = "<group>"; };
+		4C3A9B754250A7BEBA720AC2 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
+		4D691D6F8B9BE09798119578 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		57ABB77CC3ECEBA93287F515 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		5DBFD4D2D2679885CAEECABD /* QRScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRScanner.swift; sourceTree = "<group>"; };
+		5FA859F92C601883116773BC /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		63150A10E584F749CC682869 /* AppConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppConfig.swift; sourceTree = "<group>"; };
+		6CEBC07916EE4391A079A26A /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		7876DB9DB245662DE158B90E /* NotesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotesView.swift; sourceTree = "<group>"; };
+		83E0F1639918063126F2E303 /* ChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatView.swift; sourceTree = "<group>"; };
+		914EB7B564FE660244F30965 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		97F6E6644BA285C71A5F1EE9 /* HearthApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HearthApp.swift; sourceTree = "<group>"; };
+		9F45434ED54FCC306E7E2B68 /* DriveView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DriveView.swift; sourceTree = "<group>"; };
+		9FCD2542988F789452B3A55B /* Hearth.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Hearth.xcconfig; sourceTree = "<group>"; };
+		AB1C95E4F424BB1F882EE0B7 /* LockView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LockView.swift; sourceTree = "<group>"; };
+		BBB415D370BC05F3121EA073 /* Hearth.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Hearth.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		CE31F20DCFEC64585CE6172A /* HearthUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = HearthUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		D23AFC5AAE01C8AD533525F4 /* HearthKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = HearthKit; path = HearthKit; sourceTree = SOURCE_ROOT; };
+		D2904CEAA36DE2D01E444EF7 /* MainView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainView.swift; sourceTree = "<group>"; };
+		D403D0F42E0D963FF53490CE /* HearthUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HearthUITests.swift; sourceTree = "<group>"; };
+		EAAF04C260FE4567B0F8AE9D /* MessageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageView.swift; sourceTree = "<group>"; };
+		F67A50026AF720215B5139DA /* ComposeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposeView.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		6B7A9474E002E51C559A56A2 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				04B18E96F0E30DE2088F7AD2 /* HearthAPI in Frameworks */,
+				2433AB7452F6BE6D179D0DCD /* HearthAuth in Frameworks */,
+				BC0733B346350EEA545E4BDA /* HearthCache in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		0C477E29D4FD0E33D8B16D8F /* UITests */ = {
+			isa = PBXGroup;
+			children = (
+				D403D0F42E0D963FF53490CE /* HearthUITests.swift */,
+			);
+			path = UITests;
+			sourceTree = "<group>";
+		};
+		22AEE9A491577B79DBC7E2CD /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				4D691D6F8B9BE09798119578 /* Assets.xcassets */,
+				5FA859F92C601883116773BC /* Localizable.xcstrings */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		2C706C1AE1689716C72D5A82 = {
+			isa = PBXGroup;
+			children = (
+				AC018963E5F6BC4D8DE81643 /* App */,
+				A071A9BA359739B3AD964CDC /* Config */,
+				C13C0FEC9F115770DABF2251 /* Packages */,
+				0C477E29D4FD0E33D8B16D8F /* UITests */,
+				98F50AE03A1AFB85C69BC3DE /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		43C890B01A6385915F371AEF /* Drive */ = {
+			isa = PBXGroup;
+			children = (
+				9F45434ED54FCC306E7E2B68 /* DriveView.swift */,
+			);
+			path = Drive;
+			sourceTree = "<group>";
+		};
+		4B54A96819EDB8FAB58A2A9B /* Mail */ = {
+			isa = PBXGroup;
+			children = (
+				F67A50026AF720215B5139DA /* ComposeView.swift */,
+				26DC390E52642030E8D32DB0 /* MailList.swift */,
+				39202D271748537F74977627 /* MailRoot.swift */,
+				EAAF04C260FE4567B0F8AE9D /* MessageView.swift */,
+			);
+			path = Mail;
+			sourceTree = "<group>";
+		};
+		98F50AE03A1AFB85C69BC3DE /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				BBB415D370BC05F3121EA073 /* Hearth.app */,
+				CE31F20DCFEC64585CE6172A /* HearthUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		A071A9BA359739B3AD964CDC /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				9FCD2542988F789452B3A55B /* Hearth.xcconfig */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
+		A0FFF026C44B6193079AFF87 /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				914EB7B564FE660244F30965 /* AppModel.swift */,
+				97F6E6644BA285C71A5F1EE9 /* HearthApp.swift */,
+				AA5B230FAEC31BBC82246C78 /* Chat */,
+				A1EC24A6D5C90715B584FC13 /* Common */,
+				43C890B01A6385915F371AEF /* Drive */,
+				D91DF7A4609593C1E0AEE9AA /* Home */,
+				4B54A96819EDB8FAB58A2A9B /* Mail */,
+				C7C291C8D913382B2C8FC27C /* Notes */,
+				D8FD7E3F75C6C5DCF9C19D0C /* Onboarding */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		A1EC24A6D5C90715B584FC13 /* Common */ = {
+			isa = PBXGroup;
+			children = (
+				63150A10E584F749CC682869 /* AppConfig.swift */,
+				2C68B2CB734F2493522D640E /* Format.swift */,
+				57ABB77CC3ECEBA93287F515 /* Theme.swift */,
+			);
+			path = Common;
+			sourceTree = "<group>";
+		};
+		AA5B230FAEC31BBC82246C78 /* Chat */ = {
+			isa = PBXGroup;
+			children = (
+				83E0F1639918063126F2E303 /* ChatView.swift */,
+			);
+			path = Chat;
+			sourceTree = "<group>";
+		};
+		AC018963E5F6BC4D8DE81643 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				22AEE9A491577B79DBC7E2CD /* Resources */,
+				A0FFF026C44B6193079AFF87 /* Sources */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		C13C0FEC9F115770DABF2251 /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				D23AFC5AAE01C8AD533525F4 /* HearthKit */,
+			);
+			name = Packages;
+			sourceTree = "<group>";
+		};
+		C7C291C8D913382B2C8FC27C /* Notes */ = {
+			isa = PBXGroup;
+			children = (
+				7876DB9DB245662DE158B90E /* NotesView.swift */,
+			);
+			path = Notes;
+			sourceTree = "<group>";
+		};
+		D8FD7E3F75C6C5DCF9C19D0C /* Onboarding */ = {
+			isa = PBXGroup;
+			children = (
+				4C3A9B754250A7BEBA720AC2 /* OnboardingView.swift */,
+				5DBFD4D2D2679885CAEECABD /* QRScanner.swift */,
+			);
+			path = Onboarding;
+			sourceTree = "<group>";
+		};
+		D91DF7A4609593C1E0AEE9AA /* Home */ = {
+			isa = PBXGroup;
+			children = (
+				AB1C95E4F424BB1F882EE0B7 /* LockView.swift */,
+				D2904CEAA36DE2D01E444EF7 /* MainView.swift */,
+				6CEBC07916EE4391A079A26A /* SettingsView.swift */,
+			);
+			path = Home;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		771DFB49BF8900C4DDE0614B /* HearthUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F9AC653BF05DD52BAAC41216 /* Build configuration list for PBXNativeTarget "HearthUITests" */;
+			buildPhases = (
+				2ED34BD6048F6D61B0CC5260 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				62206016426C50EBBE3453A9 /* PBXTargetDependency */,
+			);
+			name = HearthUITests;
+			packageProductDependencies = (
+			);
+			productName = HearthUITests;
+			productReference = CE31F20DCFEC64585CE6172A /* HearthUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		ABA944F29E0E685433BF1BB9 /* Hearth */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 8204C17A68C405B89B052CC5 /* Build configuration list for PBXNativeTarget "Hearth" */;
+			buildPhases = (
+				469F61F12DFB42DFB1A49571 /* Sources */,
+				3C0C77A0B65195075472243B /* Resources */,
+				6B7A9474E002E51C559A56A2 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Hearth;
+			packageProductDependencies = (
+				4B503FB239DDD01ABCA41098 /* HearthAPI */,
+				359CD04DFF58543C70EE8C3C /* HearthAuth */,
+				4FDDE3AD85245D9989B39487 /* HearthCache */,
+			);
+			productName = Hearth;
+			productReference = BBB415D370BC05F3121EA073 /* Hearth.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		74F50A572083448637AD5668 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					771DFB49BF8900C4DDE0614B = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Manual;
+						TestTargetID = ABA944F29E0E685433BF1BB9;
+					};
+					ABA944F29E0E685433BF1BB9 = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Manual;
+					};
+				};
+			};
+			buildConfigurationList = 5F470BEF57B62126D22B9601 /* Build configuration list for PBXProject "Hearth" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 2C706C1AE1689716C72D5A82;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				573D410D8ADB754AEC202471 /* XCLocalSwiftPackageReference "HearthKit" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 98F50AE03A1AFB85C69BC3DE /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				ABA944F29E0E685433BF1BB9 /* Hearth */,
+				771DFB49BF8900C4DDE0614B /* HearthUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		3C0C77A0B65195075472243B /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C8D1C5B3DE735F39E74EA795 /* Assets.xcassets in Resources */,
+				1482A27D88F57EDA31F182C3 /* Localizable.xcstrings in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		2ED34BD6048F6D61B0CC5260 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				4991AA080875960C2EF7C767 /* HearthUITests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		469F61F12DFB42DFB1A49571 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				2856F533E33435F0460F9926 /* AppConfig.swift in Sources */,
+				545A81A3D90CCF8B914A7922 /* AppModel.swift in Sources */,
+				F320A3EC76839148901511C6 /* ChatView.swift in Sources */,
+				AB391F49F95AAF101816D808 /* ComposeView.swift in Sources */,
+				BA8760233DAFB2AA4BDCB6CB /* DriveView.swift in Sources */,
+				7B1614ED8630B5487EE74B84 /* Format.swift in Sources */,
+				7B73FCF5CA689EECA65A9577 /* HearthApp.swift in Sources */,
+				874101BB30D4CB3DDDDFF819 /* LockView.swift in Sources */,
+				FED60E2DBFAE9647BF24E25B /* MailList.swift in Sources */,
+				58D0B028ED486ABB62427167 /* MailRoot.swift in Sources */,
+				355601A06398DB73AEDDB03E /* MainView.swift in Sources */,
+				BC5F64B5DDA1ACC0D6C5A670 /* MessageView.swift in Sources */,
+				DE210DA5F55A4F706BC4104D /* NotesView.swift in Sources */,
+				292B74C678DD71B0E177F44E /* OnboardingView.swift in Sources */,
+				5F4F62940B29E832F7A1514F /* QRScanner.swift in Sources */,
+				597068DD9C1EA52A5AB6856F /* SettingsView.swift in Sources */,
+				518DD81C0305672DA4623E68 /* Theme.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		62206016426C50EBBE3453A9 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = ABA944F29E0E685433BF1BB9 /* Hearth */;
+			targetProxy = 5A2AE6BA8EC7F55E265EA1DB /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		3DDC6F82367E3F1635F2BBCB /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(HEARTH_BUNDLE_ID)";
+				PRODUCT_NAME = Hearth;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		679453576A5ED1D4896046C7 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 9FCD2542988F789452B3A55B /* Hearth.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = "";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		C63447FAA2EF932761EBE489 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(HEARTH_BUNDLE_ID).uitests";
+				SDKROOT = iphoneos;
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = Hearth;
+			};
+			name = Release;
+		};
+		CB0D357C3A4A40A601B7A22F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 9FCD2542988F789452B3A55B /* Hearth.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		D7D97D51B930E90AA5883092 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(HEARTH_BUNDLE_ID).uitests";
+				SDKROOT = iphoneos;
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = Hearth;
+			};
+			name = Debug;
+		};
+		DB6A562CD0B94DB812075DB8 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(HEARTH_BUNDLE_ID)";
+				PRODUCT_NAME = Hearth;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		5F470BEF57B62126D22B9601 /* Build configuration list for PBXProject "Hearth" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				CB0D357C3A4A40A601B7A22F /* Debug */,
+				679453576A5ED1D4896046C7 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		8204C17A68C405B89B052CC5 /* Build configuration list for PBXNativeTarget "Hearth" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				DB6A562CD0B94DB812075DB8 /* Debug */,
+				3DDC6F82367E3F1635F2BBCB /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		F9AC653BF05DD52BAAC41216 /* Build configuration list for PBXNativeTarget "HearthUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D7D97D51B930E90AA5883092 /* Debug */,
+				C63447FAA2EF932761EBE489 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		573D410D8ADB754AEC202471 /* XCLocalSwiftPackageReference "HearthKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = HearthKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		359CD04DFF58543C70EE8C3C /* HearthAuth */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = HearthAuth;
+		};
+		4B503FB239DDD01ABCA41098 /* HearthAPI */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = HearthAPI;
+		};
+		4FDDE3AD85245D9989B39487 /* HearthCache */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = HearthCache;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 74F50A572083448637AD5668 /* Project object */;
+}
