@@ -151,7 +151,7 @@ struct ComposeView: View {
                 return
             }
             dismiss()
-        } catch { self.error = userMessage(error) }
+        } catch { self.error = shownMessage(error) }
     }
 
     private func saveDraft() async {
@@ -164,6 +164,6 @@ struct ComposeView: View {
             savedNote = String(localized: "Saved in \(r.mailbox ?? "Drafts").")
             error = nil
             model.refreshTick += 1
-        } catch { self.error = userMessage(error) }
+        } catch { self.error = shownMessage(error) }
     }
 }

@@ -74,7 +74,7 @@ struct NotesRoot: View {
             let fresh = try await api.notesList(q: query.isEmpty ? nil : query)
             notes = fresh; error = nil
             if query.isEmpty { updated = Date(); model.cache.put(Cache.notesKey, fresh) }
-        } catch { self.error = userMessage(error) }
+        } catch { self.error = shownMessage(error) }
     }
 }
 
@@ -137,7 +137,7 @@ struct NoteDetail: View {
         if note == nil, let c = model.cache.get(key, as: Note.self) { note = c.value }
         guard let api = model.api else { return }
         do { let n = try await api.noteGet(id: id); note = n; error = nil; model.cache.put(key, n) }
-        catch { self.error = userMessage(error) }
+        catch { self.error = shownMessage(error) }
     }
 }
 
@@ -226,7 +226,7 @@ struct NoteEditor: View {
                 _ = try await api.noteCreate(title: edit.title, body: edit.body)
             }
             dismiss()
-        } catch { self.error = userMessage(error) }
+        } catch { self.error = shownMessage(error) }
     }
 }
 

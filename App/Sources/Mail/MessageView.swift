@@ -106,7 +106,7 @@ struct MessageView: View {
             model.cache.put(key, m)
             model.openedConfirmed(edit, ok: true)
         } catch {
-            self.error = userMessage(error)
+            self.error = shownMessage(error)
             model.openedConfirmed(edit, ok: false)
         }
     }
@@ -119,7 +119,7 @@ struct MessageView: View {
         do {
             _ = try await api.downloadAttachment(uid: uid, index: a.index, mailbox: mailbox, to: dest)
             preview = dest
-        } catch { self.error = userMessage(error) }
+        } catch { self.error = shownMessage(error) }
     }
 
     private func flag(_ m: MailMessage) async {
@@ -128,7 +128,7 @@ struct MessageView: View {
         do {
             try await api.mailFlag(uid: uid, mailbox: mailbox, flagged: now)
             message?.flags = MailFlags(seen: true, flagged: now)
-        } catch { self.error = userMessage(error) }
+        } catch { self.error = shownMessage(error) }
     }
 
     // back to the list at once; the list shows the change already, and puts it back with a sentence if the suite says no

@@ -145,7 +145,7 @@ struct DriveFolder: View {
             let listing = try await api.driveList(id: folderId)
             items = listing.items; updated = Date(); error = nil
             model.cache.put(key, listing)
-        } catch { self.error = userMessage(error) }
+        } catch { self.error = shownMessage(error) }
     }
 
     private func download(_ item: DriveItem) async -> URL? {
@@ -154,7 +154,7 @@ struct DriveFolder: View {
         defer { busy = nil }
         let dest = Files.downloads.appendingPathComponent(Files.safeName(item.name))
         do { _ = try await api.driveDownload(id: item.id, to: dest); return dest }
-        catch { self.error = userMessage(error); return nil }
+        catch { self.error = shownMessage(error); return nil }
     }
 
     private func open(_ item: DriveItem) async { if let u = await download(item) { preview = u } }
@@ -194,7 +194,7 @@ struct DriveFolder: View {
                 _ = try await api.driveUpload(parent: folderId, name: name, mimeType: Files.mimeType(for: file), file: file)
             }
             tick += 1
-        } catch { self.error = userMessage(error) }
+        } catch { self.error = shownMessage(error) }
     }
 
     private func applyName(_ n: Naming?) async {
@@ -207,13 +207,13 @@ struct DriveFolder: View {
             case .rename(let item): _ = try await api.driveRename(id: item.id, name: name)
             }
             tick += 1
-        } catch { self.error = userMessage(error) }
+        } catch { self.error = shownMessage(error) }
     }
 
     private func trash(_ item: DriveItem) async {
         guard let api = model.api else { return }
         do { _ = try await api.driveDelete(id: item.id); items.removeAll { $0.id == item.id } }
-        catch { self.error = userMessage(error) }
+        catch { self.error = shownMessage(error) }
     }
 
     /// drive-share: a public link (7 days), handed to iOS's share sheet; the suite's notice says for how long.
@@ -225,7 +225,7 @@ struct DriveFolder: View {
             let r = try await api.driveShare(id: item.id)
             guard let s = r.url, let url = URL(string: s) else { self.error = r.notice ?? String(localized: "The suite made no link."); return }
             sharing = Shareable(items: [url])
-        } catch { self.error = userMessage(error) }
+        } catch { self.error = shownMessage(error) }
     }
 
     /// The file itself, downloaded, to iOS's share sheet (Messages, Mail, AirDrop, Save to Files).

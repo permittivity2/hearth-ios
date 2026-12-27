@@ -122,7 +122,7 @@ struct SearchView: View {
         searching = true
         defer { searching = false }
         do { answer = try await api.search(q); error = nil; source = "all" }
-        catch { self.error = userMessage(error) }
+        catch { self.error = shownMessage(error) }
     }
 
     private func open(_ hit: SearchHit) {
@@ -142,7 +142,7 @@ struct SearchView: View {
         defer { busy = nil }
         let dest = Files.downloads.appendingPathComponent(Files.safeName(name))
         do { _ = try await api.driveDownload(id: id, to: dest); preview = dest }
-        catch { self.error = userMessage(error) }
+        catch { self.error = shownMessage(error) }
     }
 }
 

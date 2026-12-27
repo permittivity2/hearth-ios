@@ -85,3 +85,11 @@ public func userMessage(_ error: Error) -> String {
     if error is URLError { return APIError.offline(error).message }
     return error.localizedDescription
 }
+
+/// What to show for a failed call, or nil when the call was only cancelled (a view that reloads or goes away
+/// cancels its own task: nothing went wrong, and the newer load answers).
+public func shownMessage(_ error: Error) -> String? {
+    if error is CancellationError { return nil }
+    if let u = error as? URLError, u.code == .cancelled { return nil }
+    return userMessage(error)
+}

@@ -224,7 +224,7 @@ struct MailList: View {
             model.keep(page: page, for: mailbox, askedAt: asked)
             updated = Date(); error = nil
         } catch {
-            self.error = userMessage(error)
+            self.error = shownMessage(error)
         }
         model.refreshOutboxCount()
     }
@@ -234,7 +234,7 @@ struct MailList: View {
         do {
             let page = try await api.mailList(mailbox: mailbox, before: before)
             model.appendOlder(page, for: mailbox)
-        } catch { self.error = userMessage(error) }
+        } catch { self.error = shownMessage(error) }
     }
 
     /// The suite's one box over everything, narrowed to mail; a suite whose search has no mail source falls back
@@ -259,7 +259,7 @@ struct MailList: View {
             let page = try await api.mailList(mailbox: mailbox, q: query)
             results = page.items.map { SearchResult(mailbox: mailbox, uid: $0.uid, title: $0.subject ?? "", snippet: Addresses.displayName($0.from), when: $0.date) }
             searchNote = String(localized: "Searched \(mailbox) only.")
-        } catch { self.error = userMessage(error) }
+        } catch { self.error = shownMessage(error) }
     }
 
     private func toggleFlag(_ h: MailHeader) async {
@@ -269,7 +269,7 @@ struct MailList: View {
             if let i = model.mail.pages[mailbox]?.items.firstIndex(where: { $0.uid == h.uid }) {
                 model.mail.pages[mailbox]?.items[i].flags = MailFlags(seen: h.isSeen, flagged: !h.isFlagged)
             }
-        } catch { self.error = userMessage(error) }
+        } catch { self.error = shownMessage(error) }
     }
 
     private func openDraft(_ h: MailHeader) async {
@@ -277,7 +277,7 @@ struct MailList: View {
         do {
             let m = try await api.mailRead(uid: h.uid, mailbox: mailbox)
             compose = ComposeDraft(to: m.to ?? "", cc: m.cc ?? "", bcc: m.bcc ?? h.bcc ?? "", subject: m.subject ?? "", body: m.text ?? "", inReplyTo: m.inReplyTo, draftUid: h.uid)
-        } catch { self.error = userMessage(error) }
+        } catch { self.error = shownMessage(error) }
     }
 }
 
