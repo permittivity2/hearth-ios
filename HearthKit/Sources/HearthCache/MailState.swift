@@ -60,6 +60,17 @@ public struct MailState: Sendable, Equatable {
         return mailbox == trash ? nil : trash
     }
 
+    /// INBOX's unread count as the poll found it (an account not on screen keeps its count this way): taken unless a
+    /// change is in flight; an inbox not listed yet is added with it.
+    public mutating func noteInboxUnread(_ n: Int64) {
+        guard pending.isEmpty else { return }
+        if let i = folders.firstIndex(where: { $0.role == "inbox" }) ?? folders.firstIndex(where: { $0.name.uppercased() == "INBOX" }) {
+            folders[i].unseen = max(n, 0)
+        } else {
+            folders.append(Mailbox(name: "INBOX", role: "inbox", unseen: max(n, 0)))
+        }
+    }
+
     // MARK: changes
 
     /// Applies a change at once and keeps it in flight; `unreadOutsideList` counts messages not in the list that the

@@ -30,6 +30,9 @@ public final class OutboxMessage {
     public var lastError: String?
     /// The suite refused it for good (a 4xx): it stays for the person to fix or discard.
     public var refused: Bool
+    /// The attached account it goes out from (nil: written by 0.2.0, before there were several; adopted by the first
+    /// account at the migration).
+    public var account: String? = nil
 
     public init(to: [String], cc: [String], bcc: [String], subject: String, text: String, inReplyTo: String?, draftUid: Int64?, attachments: [String]) {
         self.id = UUID(); self.created = Date()
@@ -43,58 +46,110 @@ public final class OutboxMessage {
 
 /// The on-device copy (SwiftData). Lists are stored as the API's JSON under a key; the UI shows them at once and
 /// says how old they are, then asks the suite.
+///
+/// One store holds every attached account: a `Cache` made with an account (`scoped(_:)`) prefixes its keys with
+/// `acct:<id>|` and sees only that account's lists and outbox; the unscoped one (`account` empty) sees everything
+/// (the migration, the UI tests' fresh start).
 @MainActor
 public final class Cache {
     public let container: ModelContainer
     public var context: ModelContext { container.mainContext }
+    /// The account this copy belongs to; empty: the whole store.
+    public let account: String
 
     public static let schema = Schema([CachedList.self, OutboxMessage.self])
 
     public init(inMemory: Bool = false) throws {
         let config = ModelConfiguration(schema: Self.schema, isStoredInMemoryOnly: inMemory)
         container = try ModelContainer(for: Self.schema, configurations: [config])
+        account = ""
     }
+
+    public init(container: ModelContainer, account: String) {
+        self.container = container
+        self.account = account
+    }
+
+    /// The same store, seen as one account's copy.
+    public func scoped(_ account: String) -> Cache { Cache(container: container, account: account) }
+
+    static func prefix(_ account: String) -> String { "acct:\(account)|" }
+    private var prefix: String { account.isEmpty ? "" : Self.prefix(account) }
+    func scopedKey(_ key: String) -> String { prefix + key }
 
     public func put<T: Encodable>(_ key: String, _ value: T, at date: Date = Date()) {
         guard let data = try? JSONCoding.encoder.encode(value) else { return }
-        let k = key
+        let k = scopedKey(key)
         if let existing = try? context.fetch(FetchDescriptor<CachedList>(predicate: #Predicate { $0.key == k })).first {
             existing.json = data
             existing.updated = date
         } else {
-            context.insert(CachedList(key: key, json: data, updated: date))
+            context.insert(CachedList(key: k, json: data, updated: date))
         }
         try? context.save()
     }
 
     public func get<T: Decodable>(_ key: String, as: T.Type = T.self) -> (value: T, updated: Date)? {
-        let k = key
+        let k = scopedKey(key)
         guard let row = try? context.fetch(FetchDescriptor<CachedList>(predicate: #Predicate { $0.key == k })).first,
               let v = try? JSONCoding.decoder.decode(T.self, from: row.json) else { return nil }
         return (v, row.updated)
     }
 
     public func remove(_ key: String) {
-        let k = key
+        let k = scopedKey(key)
         try? context.delete(model: CachedList.self, where: #Predicate { $0.key == k })
         try? context.save()
     }
 
-    /// Everything but the outbox (Settings, "Clear the copy on this device").
+    /// Everything but the outbox (Settings, "Clear the copy on this device"): this account's lists.
     public func clearLists() {
-        try? context.delete(model: CachedList.self)
+        if account.isEmpty {
+            try? context.delete(model: CachedList.self)
+        } else {
+            let p = prefix
+            try? context.delete(model: CachedList.self, where: #Predicate { $0.key.starts(with: p) })
+        }
         try? context.save()
     }
 
-    /// Everything (sign out).
+    /// Everything of this account: its lists, its outbox and the outbox's files (a detach); unscoped, the whole store.
     public func clearAll() {
-        try? context.delete(model: CachedList.self)
-        try? context.delete(model: OutboxMessage.self)
+        if account.isEmpty {
+            try? context.delete(model: CachedList.self)
+            try? context.delete(model: OutboxMessage.self)
+            try? context.save()
+            try? FileManager.default.removeItem(at: Self.outboxFolder)
+            return
+        }
+        clearLists()
+        for m in outbox() { removeFromOutbox(m) }
         try? context.save()
-        try? FileManager.default.removeItem(at: Self.outboxFolder)
     }
 
-    public var listCount: Int { (try? context.fetchCount(FetchDescriptor<CachedList>())) ?? 0 }
+    public var listCount: Int {
+        if account.isEmpty { return (try? context.fetchCount(FetchDescriptor<CachedList>())) ?? 0 }
+        let p = prefix
+        return (try? context.fetchCount(FetchDescriptor<CachedList>(predicate: #Predicate { $0.key.starts(with: p) }))) ?? 0
+    }
+
+    /// 0.2.0's copy (keys without an account, an outbox without one) becomes `account`'s: the migration of a single
+    /// signed-in install, so nothing is asked again and nothing waiting is lost. Run on the unscoped cache.
+    public func adoptUnscoped(into account: String) {
+        let marker = "acct:"
+        let rows = (try? context.fetch(FetchDescriptor<CachedList>(predicate: #Predicate { !$0.key.starts(with: marker) }))) ?? []
+        let target = Self.prefix(account)
+        for row in rows {
+            let newKey = target + row.key
+            if let clash = try? context.fetch(FetchDescriptor<CachedList>(predicate: #Predicate { $0.key == newKey })).first {
+                context.delete(clash)
+            }
+            row.key = newKey
+        }
+        let orphans = (try? context.fetch(FetchDescriptor<OutboxMessage>(predicate: #Predicate { $0.account == nil }))) ?? []
+        for m in orphans { m.account = account }
+        try? context.save()
+    }
 
     // MARK: keys
     public static func mailKey(_ mailbox: String) -> String { "mail:\(mailbox)" }
@@ -106,14 +161,21 @@ public final class Cache {
     public static let cursorKey = "mail-changes-cursor"
     public static let indexKey = "index"
     public static let accountKey = "account"
+    /// The INBOX unread count `mail-changes` last gave (an account not on screen keeps its count by it).
+    public static let inboxUnreadKey = "inbox-unread"
 
     // MARK: outbox
     public static var outboxFolder: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Outbox", isDirectory: true)
     }
 
+    /// This account's messages waiting, oldest first (unscoped: every account's).
     public func outbox() -> [OutboxMessage] {
-        (try? context.fetch(FetchDescriptor<OutboxMessage>(sortBy: [SortDescriptor(\.created)]))) ?? []
+        if account.isEmpty {
+            return (try? context.fetch(FetchDescriptor<OutboxMessage>(sortBy: [SortDescriptor(\.created)]))) ?? []
+        }
+        let a: String? = account
+        return (try? context.fetch(FetchDescriptor<OutboxMessage>(predicate: #Predicate { $0.account == a }, sortBy: [SortDescriptor(\.created)]))) ?? []
     }
 
     /// Queues a message; files are copied in so the picker's copies may go.
@@ -121,6 +183,7 @@ public final class Cache {
     public func enqueue(_ request: SendMailRequest, draftUid: Int64? = nil, files: [URL] = []) throws -> OutboxMessage {
         let m = OutboxMessage(to: request.to, cc: request.cc, bcc: request.bcc, subject: request.subject, text: request.text,
                               inReplyTo: request.inReplyTo, draftUid: draftUid, attachments: [])
+        m.account = account.isEmpty ? nil : account
         if !files.isEmpty {
             let dir = Self.outboxFolder.appendingPathComponent(m.id.uuidString, isDirectory: true)
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

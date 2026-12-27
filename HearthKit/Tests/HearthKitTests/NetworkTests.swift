@@ -142,7 +142,7 @@ actor CountingTokens: AccessTokenProvider {
         let store = SessionStore(store: memory)
         let meta = OAuthMetadata(issuer: "i", authorizationEndpoint: "https://l.example.org/a", tokenEndpoint: "https://l.example.org/oauth/token")
         let now: Double = 1_000_000
-        let manager = SessionManager(store: store, endpoints: OAuthEndpoints(session: StubProtocol.session()), clock: { now })
+        let manager = SessionManager(store: store, accountId: "acc1", endpoints: OAuthEndpoints(session: StubProtocol.session()), clock: { now })
         try await manager.signIn(StoredSession(baseDomain: "example.org", email: "a@example.org", clientId: "app_1", oauth: meta,
                                                tokens: TokenSet(accessToken: "A1", refreshToken: "R1", expiresAt: now - 1, scope: nil)))
         // expired: refreshed ahead, two callers at once share one refresh
@@ -151,7 +151,7 @@ actor CountingTokens: AccessTokenProvider {
         let (a, b) = try await (t1, t2)
         #expect(a == "A2" && b == "A2")
         #expect(refreshCalls == 1)
-        #expect(store.session()?.tokens.refreshToken == "R2")
+        #expect(store.session("acc1")?.tokens.refreshToken == "R2")
         // a token already replaced is not refreshed again
         #expect(await manager.refresh(failed: "A1") == "A2")
         #expect(refreshCalls == 1)
@@ -159,7 +159,7 @@ actor CountingTokens: AccessTokenProvider {
         let gone = await manager.refresh(failed: "A2")
         #expect(gone == nil)
         #expect(await manager.session == nil)
-        #expect(store.session() == nil)
+        #expect(store.session("acc1") == nil)
     }
 
     @Test func clientIdsPerSuiteAndRedirect() {

@@ -3,8 +3,9 @@ import HearthAPI
 
 /// Holds the session, hands the API client its bearer token and refreshes it: ahead of expiry, and after a 401
 /// (single flight: a second caller waits for the first refresh and gets its answer; a token already replaced is
-/// not refreshed again). A refresh the login refuses (`invalid_grant`) signs the app out.
+/// not refreshed again). A refresh the login refuses (`invalid_grant`) signs the account out. One per attached account.
 public actor SessionManager: AccessTokenProvider {
+    public nonisolated let accountId: String
     private let store: SessionStore
     private let endpoints: OAuthEndpoints
     private let clock: @Sendable () -> Double
@@ -13,11 +14,12 @@ public actor SessionManager: AccessTokenProvider {
     /// Called on the main actor when the login signs the app out (a refused refresh).
     private var onSignedOut: (@Sendable () async -> Void)?
 
-    public init(store: SessionStore, endpoints: OAuthEndpoints, clock: @escaping @Sendable () -> Double = { Date().timeIntervalSince1970 }) {
+    public init(store: SessionStore, accountId: String, endpoints: OAuthEndpoints, clock: @escaping @Sendable () -> Double = { Date().timeIntervalSince1970 }) {
+        self.accountId = accountId
         self.store = store
         self.endpoints = endpoints
         self.clock = clock
-        self.current = store.session()
+        self.current = store.session(accountId)
     }
 
     public func setOnSignedOut(_ f: @escaping @Sendable () async -> Void) { onSignedOut = f }
@@ -25,12 +27,12 @@ public actor SessionManager: AccessTokenProvider {
     public var session: StoredSession? { current }
 
     public func signIn(_ s: StoredSession) throws {
-        try store.save(s)
+        try store.save(s, for: accountId)
         current = s
     }
 
     public func forget() {
-        store.clearSession()
+        store.clearSession(accountId)
         current = nil
     }
 
@@ -81,7 +83,7 @@ public actor SessionManager: AccessTokenProvider {
         guard var s = current else { return }
         s.tokens = tokens
         current = s
-        try? store.save(s)
+        try? store.save(s, for: accountId)
     }
 
     private func signOutByServer() async {
