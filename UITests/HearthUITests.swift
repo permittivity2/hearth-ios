@@ -26,9 +26,9 @@ final class HearthUITests: XCTestCase {
         }
     }
 
-    func launch(reset: Bool = false, lock: Bool = false) -> XCUIApplication {
+    func launch(reset: Bool = false, lock: Bool = false, offline: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = (reset ? ["-HearthResetState"] : []) + ["-HearthLock", lock ? "on" : "off"]
+        app.launchArguments = (reset ? ["-HearthResetState"] : []) + ["-HearthLock", lock ? "on" : "off"] + (offline ? ["-HearthSimulateOffline"] : [])
         app.launch()
         return app
     }
@@ -221,11 +221,11 @@ final class HearthUITests: XCTestCase {
         // a new folder
         app.buttons["driveAddMenu"].tap()
         app.buttons["newFolderButton"].tap()
-        let name = app.textFields["nameField"]
+        let name = app.alerts.textFields.firstMatch
         XCTAssertTrue(name.waitForExistence(timeout: 10))
         let folder = "iOS folder \(stamp)"
         name.typeText(folder)
-        app.buttons["nameOK"].tap()
+        app.alerts.buttons["OK"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts[folder].waitForExistence(timeout: 20), describe(app))
         // open an image in Quick Look
         let photo = app.staticTexts["ios-test-photo.png"]
@@ -259,11 +259,79 @@ final class HearthUITests: XCTestCase {
         shot("20-lock-prompt")
     }
 
+    func test08_offlineCopyAndOutbox() throws {
+        guard let user else { throw XCTSkip("no live suite configured") }
+        // offline: the lists come from the copy on the device, a sent message waits in the outbox
+        var app = launch(offline: true)
+        try requireSignedIn(app)
+        tab(app, "Mail")
+        let line = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Offline'")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 20), describe(app))
+        shot("21-offline-mail-from-copy")
+        app.buttons["composeButton"].tap()
+        let to = app.textFields["toField"]; XCTAssertTrue(to.waitForExistence(timeout: 10))
+        to.tap(); to.typeText(user)
+        let subject = "Outbox test \(stamp)"
+        let s = app.textFields["subjectField"]; s.tap(); s.typeText(subject)
+        app.buttons["sendButton"].tap()
+        let banner = app.buttons["outboxBanner"]
+        XCTAssertTrue(banner.waitForExistence(timeout: 15), describe(app))
+        shot("22-offline-outbox-waiting")
+        tab(app, "Notes")
+        sleep(2)
+        shot("23-offline-notes-from-copy")
+        tab(app, "Drive")
+        sleep(2)
+        shot("24-offline-drive-from-copy")
+        app.terminate()
+        // back online: the outbox goes out at start and the message arrives
+        app = launch()
+        try requireSignedIn(app)
+        tab(app, "Mail")
+        let row = app.staticTexts[subject]
+        let list = app.descendants(matching: .any)["mailList"]
+        for _ in 0..<12 where !row.exists { sleep(5); list.swipeDown() }
+        XCTAssertTrue(row.exists, "the outbox message did not arrive\n\(describe(app))")
+        XCTAssertFalse(app.buttons["outboxBanner"].exists)
+        shot("25-outbox-sent-after-reconnect")
+    }
+
+    func test09_newMailNotification() throws {
+        guard let user else { throw XCTSkip("no live suite configured") }
+        let app = XCUIApplication()
+        app.launchArguments = ["-HearthLock", "off", "-HearthNotifyOnForeground"]
+        app.launch()
+        try requireSignedIn(app)
+        // the launch argument switches the notifications on; the system asks once
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = springboard.buttons["Allow"]
+        if allow.waitForExistence(timeout: 5) { allow.tap() }
+        // a mail to itself; the check on coming back finds it past the kept cursor
+        tab(app, "Mail")
+        app.buttons["composeButton"].tap()
+        let to = app.textFields["toField"]; XCTAssertTrue(to.waitForExistence(timeout: 10))
+        to.tap(); to.typeText(user)
+        let subject = "Notify test \(stamp)"
+        let s = app.textFields["subjectField"]; s.tap(); s.typeText(subject)
+        app.buttons["sendButton"].tap()
+        sleep(12)
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        app.activate()
+        let banner = springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", subject)).firstMatch
+        let seen = banner.waitForExistence(timeout: 15)
+        shot("26-new-mail-notification")
+        XCTAssertTrue(seen, "no notification banner")
+    }
+
     func test06_settings() throws {
         let app = launch()
         try requireSignedIn(app)
         tab(app, "Settings")
-        XCTAssertTrue(app.buttons["signOutButton"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
+        sleep(1)
         shot("19-settings")
+        app.swipeUp()
+        XCTAssertTrue(app.buttons["signOutButton"].waitForExistence(timeout: 5))
     }
 }

@@ -63,19 +63,21 @@ struct MessageView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let m = message {
-                ToolbarItemGroup(placement: .bottomBar) {
-                    Button { compose = .reply(to: m) } label: { Image(systemName: "arrowshape.turn.up.left") }.accessibilityLabel("Reply").accessibilityIdentifier("replyButton")
-                    Spacer()
-                    Button { compose = .forward(m) } label: { Image(systemName: "arrowshape.turn.up.right") }.accessibilityLabel("Forward")
-                    Spacer()
-                    Button { Task { await flag(m) } } label: { Image(systemName: (m.flags?.flagged ?? false) ? "flag.fill" : "flag") }.accessibilityLabel("Flag")
-                    Spacer()
-                    Button { moving = true } label: { Image(systemName: "folder") }.accessibilityLabel("Move")
-                    Spacer()
-                    Button(role: .destructive) { Task { await trash() } } label: { Image(systemName: "trash") }.accessibilityLabel("Trash")
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    Button { Task { await markUnread() } } label: { Image(systemName: "envelope.badge") }.accessibilityLabel("Mark unread")
+                // on top: the tab bar holds the bottom edge
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button { compose = .reply(to: m) } label: { Image(systemName: "arrowshape.turn.up.left") }
+                        .accessibilityLabel("Reply").accessibilityIdentifier("replyButton")
+                    Button { compose = .forward(m) } label: { Image(systemName: "arrowshape.turn.up.right") }
+                        .accessibilityLabel("Forward").accessibilityIdentifier("forwardButton")
+                    Menu {
+                        Button { Task { await flag(m) } } label: {
+                            Label((m.flags?.flagged ?? false) ? "Unflag" : "Flag", systemImage: "flag")
+                        }
+                        Button { Task { await markUnread() } } label: { Label("Mark unread", systemImage: "envelope.badge") }
+                        Button { moving = true } label: { Label("Move", systemImage: "folder") }
+                        Button(role: .destructive) { Task { await trash() } } label: { Label("Trash", systemImage: "trash") }
+                    } label: { Image(systemName: "ellipsis.circle") }
+                    .accessibilityLabel("More").accessibilityIdentifier("messageMore")
                 }
             }
         }

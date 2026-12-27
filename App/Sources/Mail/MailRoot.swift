@@ -6,22 +6,56 @@ import HearthCache
 struct MailRoot: View {
     @Environment(AppModel.self) private var model
     @State private var folders: [Mailbox] = []
-    @State private var folder: String? = "INBOX"
+    @State private var folder: String = "INBOX"
     @State private var selection: MailSelection?
     @State private var compose: ComposeDraft?
     @State private var visibility: NavigationSplitViewVisibility = .doubleColumn
+    /// On an iPhone the stack opens on the folder's list (INBOX), not on the folders.
+    @State private var compactColumn: NavigationSplitViewColumn = .content
+
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
-        NavigationSplitView(columnVisibility: $visibility) {
-            FolderList(folders: folders, selection: $folder)
+        Group {
+            if sizeClass == .compact { phone } else { split }
+        }
+        .sheet(item: $compose) { draft in
+            ComposeView(draft: draft)
+        }
+        .task(id: model.refreshTick) { await loadFolders() }
+    }
+
+    /// An iPhone: the folder's list, the folders in a menu, the message pushed.
+    private var phone: some View {
+        NavigationStack {
+            MailList(mailbox: folder, folders: folders, selection: $selection, compose: $compose)
+                .id(folder)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Menu {
+                            Picker("Folder", selection: $folder) {
+                                ForEach(FolderList.sorted(folders), id: \.name) { Text($0.name).tag($0.name) }
+                            }
+                        } label: { Image(systemName: "folder") }
+                        .accessibilityLabel("Folders")
+                        .accessibilityIdentifier("folderMenu")
+                    }
+                }
+                .navigationDestination(item: $selection) { sel in
+                    MessageView(mailbox: sel.mailbox, uid: sel.uid, folders: folders, compose: $compose) { selection = nil }
+                }
+        }
+    }
+
+    /// An iPad: folders | list | message.
+    private var split: some View {
+        NavigationSplitView(columnVisibility: $visibility, preferredCompactColumn: $compactColumn) {
+            FolderList(folders: folders, selection: Binding(get: { folder }, set: { if let v = $0 { folder = v } }))
+                .onChange(of: folder) { _, _ in compactColumn = .content }
                 .navigationTitle("Folders")
         } content: {
-            if let folder {
-                MailList(mailbox: folder, folders: folders, selection: $selection, compose: $compose)
-                    .id(folder)
-            } else {
-                EmptyState(systemImage: "tray", text: "Pick a folder")
-            }
+            MailList(mailbox: folder, folders: folders, selection: $selection, compose: $compose)
+                .id(folder)
         } detail: {
             if let selection {
                 MessageView(mailbox: selection.mailbox, uid: selection.uid, folders: folders, compose: $compose) {
@@ -33,10 +67,6 @@ struct MailRoot: View {
             }
         }
         .tint(Theme.tint)
-        .sheet(item: $compose) { draft in
-            ComposeView(draft: draft)
-        }
-        .task(id: model.refreshTick) { await loadFolders() }
     }
 
     private func loadFolders() async {
@@ -71,7 +101,9 @@ struct FolderList: View {
         .hearthList()
     }
 
-    private var sorted: [Mailbox] {
+    private var sorted: [Mailbox] { Self.sorted(folders) }
+
+    static func sorted(_ folders: [Mailbox]) -> [Mailbox] {
         let order = ["inbox": 0, "drafts": 1, "sent": 2, "archive": 3, "junk": 4, "trash": 5]
         let list = folders.isEmpty ? [Mailbox(name: "INBOX", role: "inbox")] : folders
         return list.sorted { (order[$0.role ?? ""] ?? 9, $0.name) < (order[$1.role ?? ""] ?? 9, $1.name) }

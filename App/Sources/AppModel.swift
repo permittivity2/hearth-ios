@@ -73,13 +73,20 @@ final class AppModel {
         account = cache.get(Cache.accountKey, as: Account.self)?.value
         phase = .signedIn
         lock.lockOnColdStart()
+        if ProcessInfo.processInfo.arguments.contains("-HearthNotifyOnForeground") {
+            notifyNewMail = true
+            _ = await Notifier.requestPermission()
+        }
         await refreshIndex()
         await flushOutbox()
+        // the poll's bookmark: the first check only sets the cursor
+        if cache.get(Cache.cursorKey, as: String.self) == nil { await checkMail(notify: false) }
     }
 
     private func enter(suite: Suite) {
         baseDomain = suite.baseDomain
-        api = SuiteAPI(client: HearthClient(suite: suite, tokens: sessions, userAgent: "Hearth-iOS/\(AppConfig.version)"))
+        let session: URLSession = ProcessInfo.processInfo.arguments.contains("-HearthSimulateOffline") ? OfflineURLProtocol.session : .shared
+        api = SuiteAPI(client: HearthClient(suite: suite, tokens: sessions, session: session, userAgent: "Hearth-iOS/\(AppConfig.version)"))
     }
 
     func refreshIndex() async {
@@ -172,8 +179,13 @@ final class AppModel {
         lastOutboxError = box.last(where: { $0.lastError != nil })?.lastError
     }
 
+    private var flushing = false
+
+    /// One round at a time: the start, the network's return and the foreground may all ask at once.
     func flushOutbox() async {
-        guard let api else { return }
+        guard let api, !flushing else { return }
+        flushing = true
+        defer { flushing = false }
         let index = self.index
         let sender = OutboxSender(cache: cache) { request, files, draftUid in
             if files.isEmpty {
@@ -223,7 +235,8 @@ final class AppModel {
 
     func cameToForeground() async {
         guard phase == .signedIn else { return }
-        await checkMail(notify: false)
+        // `-HearthNotifyOnForeground` (the UI tests): the foreground check raises the notification the background one would
+        await checkMail(notify: ProcessInfo.processInfo.arguments.contains("-HearthNotifyOnForeground"))
         await flushOutbox()
         refreshTick += 1
     }
@@ -307,4 +320,18 @@ final class AppLock {
             if !available { locked = false }
         }
     }
+}
+
+/// `-HearthSimulateOffline` (the UI tests): every API call fails as a phone without a network does, so the lists come
+/// from the device's copy and a message waits in the outbox.
+final class OfflineURLProtocol: URLProtocol, @unchecked Sendable {
+    static let session: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.protocolClasses = [OfflineURLProtocol.self]
+        return URLSession(configuration: c)
+    }()
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() { client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)) }
+    override func stopLoading() {}
 }

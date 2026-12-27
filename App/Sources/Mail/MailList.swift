@@ -28,61 +28,12 @@ struct MailList: View {
 
     private var isDrafts: Bool { folders.first { $0.name == mailbox }?.role == "drafts" || mailbox == "Drafts" }
 
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
     var body: some View {
-        List(selection: $selection) {
-            if model.outboxCount > 0 {
-                Button { showOutbox = true } label: {
-                    Label("\(model.outboxCount) waiting in the outbox", systemImage: "tray.and.arrow.up")
-                }
-                .hearthRow()
-                .accessibilityIdentifier("outboxBanner")
-            }
-            if updated != nil || error != nil {
-                VStack(alignment: .leading, spacing: 4) {
-                    CacheAgeLine(updated: updated, offline: error != nil)
-                    if let error { ErrorLine(message: error) }
-                }
-                .listRowBackground(Color.clear)
-            }
-            if let results {
-                if let searchNote { Text(searchNote).font(.footnote).foregroundStyle(Theme.secondaryText).listRowBackground(Color.clear) }
-                if results.isEmpty { EmptyState(systemImage: "magnifyingglass", text: "Nothing found").listRowBackground(Color.clear) }
-                ForEach(results) { r in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(r.title).font(.body.weight(.semibold)).lineLimit(1)
-                        if let s = r.snippet { Text(s).font(.subheadline).foregroundStyle(Theme.secondaryText).lineLimit(2) }
-                        Text("\(r.mailbox) · \(HearthDate.short(r.when))").font(.caption).foregroundStyle(Theme.secondaryText)
-                    }
-                    .tag(MailSelection(mailbox: r.mailbox, uid: r.uid))
-                    .hearthRow()
-                }
-            } else {
-                if items.isEmpty && !loading && error == nil {
-                    EmptyState(systemImage: "envelope", text: "Nothing in \(mailbox)").listRowBackground(Color.clear)
-                }
-                ForEach(items) { h in
-                    MailRow(header: h)
-                        .tag(MailSelection(mailbox: mailbox, uid: h.uid))
-                        .hearthRow()
-                        .swipeActions(edge: .trailing) {
-                            Button(role: .destructive) { Task { await trash(h) } } label: { Label("Trash", systemImage: "trash") }
-                        }
-                        .swipeActions(edge: .leading) {
-                            Button { Task { await toggleSeen(h) } } label: {
-                                Label(h.isSeen ? "Unread" : "Read", systemImage: h.isSeen ? "envelope.badge" : "envelope.open")
-                            }.tint(Theme.accent)
-                            Button { Task { await toggleFlag(h) } } label: { Label("Flag", systemImage: "flag") }.tint(.orange)
-                        }
-                        .contextMenu {
-                            if isDrafts {
-                                Button("Edit draft", systemImage: "square.and.pencil") { Task { await openDraft(h) } }
-                            }
-                        }
-                }
-                if next != nil {
-                    Button("Older messages") { Task { await loadOlder() } }.hearthRow()
-                }
-            }
+        Group {
+            // an iPhone pushes on tap (the rows are buttons); an iPad's split view selects
+            if sizeClass == .compact { List { rows } } else { List(selection: $selection) { rows } }
         }
         .hearthList()
         .accessibilityIdentifier("mailList")
@@ -108,6 +59,68 @@ struct MailList: View {
             }
         }
         .sheet(isPresented: $showOutbox) { OutboxView() }
+    }
+
+    @ViewBuilder private var rows: some View {
+            if model.outboxCount > 0 {
+                Button { showOutbox = true } label: {
+                    Label("\(model.outboxCount) waiting in the outbox", systemImage: "tray.and.arrow.up")
+                }
+                .hearthRow()
+                .accessibilityIdentifier("outboxBanner")
+            }
+            if updated != nil || error != nil {
+                VStack(alignment: .leading, spacing: 4) {
+                    CacheAgeLine(updated: updated, offline: error != nil)
+                    if let error { ErrorLine(message: error) }
+                }
+                .listRowBackground(Color.clear)
+            }
+            if let results {
+                if let searchNote { Text(searchNote).font(.footnote).foregroundStyle(Theme.secondaryText).listRowBackground(Color.clear) }
+                if results.isEmpty { EmptyState(systemImage: "magnifyingglass", text: "Nothing found").listRowBackground(Color.clear) }
+                ForEach(results) { r in
+                    Button { selection = MailSelection(mailbox: r.mailbox, uid: r.uid) } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(r.title).font(.body.weight(.semibold)).lineLimit(1)
+                        if let s = r.snippet { Text(s).font(.subheadline).foregroundStyle(Theme.secondaryText).lineLimit(2) }
+                        Text("\(r.mailbox) · \(HearthDate.short(r.when))").font(.caption).foregroundStyle(Theme.secondaryText)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    }
+                    .foregroundStyle(.primary)
+                    .tag(MailSelection(mailbox: r.mailbox, uid: r.uid))
+                    .hearthRow()
+                }
+            } else {
+                if items.isEmpty && !loading && error == nil {
+                    EmptyState(systemImage: "envelope", text: "Nothing in \(mailbox)").listRowBackground(Color.clear)
+                }
+                ForEach(items) { h in
+                    Button { selection = MailSelection(mailbox: mailbox, uid: h.uid) } label: { MailRow(header: h).contentShape(Rectangle()) }
+                        .foregroundStyle(.primary)
+                        .tag(MailSelection(mailbox: mailbox, uid: h.uid))
+                        .hearthRow()
+                        .swipeActions(edge: .trailing) {
+                            Button(role: .destructive) { Task { await trash(h) } } label: { Label("Trash", systemImage: "trash") }
+                        }
+                        .swipeActions(edge: .leading) {
+                            Button { Task { await toggleSeen(h) } } label: {
+                                Label(h.isSeen ? "Unread" : "Read", systemImage: h.isSeen ? "envelope.badge" : "envelope.open")
+                            }.tint(Theme.accent)
+                            Button { Task { await toggleFlag(h) } } label: { Label("Flag", systemImage: "flag") }.tint(.orange)
+                        }
+                        .contextMenu {
+                            if isDrafts {
+                                Button("Edit draft", systemImage: "square.and.pencil") { Task { await openDraft(h) } }
+                            }
+                        }
+                }
+                if next != nil {
+                    Button("Older messages") { Task { await loadOlder() } }.hearthRow()
+                }
+            }
     }
 
     private func load() async {
