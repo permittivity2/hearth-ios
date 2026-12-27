@@ -31,6 +31,17 @@ App Store build, no IPA.
   session at the login skips the password, a browser the suite trusts skips the second factor. Tokens live in the **Keychain** (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`) and
   refresh themselves, one refresh at a time (the suite rotates the refresh token; the app follows; a refused
   refresh signs the app out with a sentence). Sign out revokes both tokens at the suite (RFC 7009).
+- **Several suites at once** (0.3.0): every attached account (a suite and the address signed in there) keeps its
+  own session (Keychain items `session:<id>`), the suite's registration (`client:<bd>:<redirect>`, shared by the
+  accounts of one suite), its copy on the device (one SwiftData store, keys prefixed `acct:<id>|`), its outbox and
+  its `mail-changes` cursor. The mail list's header names the active account `username@basedomain` (shortened to
+  `per..@mailmas..org` when there is no room) with a menu: every account with its unread count, the active one
+  checked, then **Modify Hearth Domains** (attach another with the same sign-in, or detach one: its tokens revoked,
+  its Keychain items, copy, outbox and notifications removed from the device, nothing on the suite). The other
+  accounts' unread total shows in red beside the menu; the app icon's badge is every account's. Every account is
+  polled (at the start, on the way back to the foreground, every two minutes while open, and in the background
+  check) and notifies with its address as the subtitle; a tap switches to that account and opens the message.
+  0.2.0's one session becomes the first account at the first start of 0.3.0, with its copy and outbox, no sign-in.
 - **The connect link** `https://account.<bd>/app/connect?u=<email>` and `hearth://connect?bd=<bd>&u=<email>` fill
   the suite and the address; the address goes to the login as `login_hint`. The QR scanner (VisionKit) reads the
   same link. Typing the base domain works too. See `docs/connect-link.md`.
@@ -135,6 +146,15 @@ Made where the plan left it open (`tracker/open/2026-12-19_feature_apple-app/pla
 - **A note has no share link in the API** (no notes-share ability; drive-share is the only link the API makes), so a
   note's share button hands its text to the share sheet. A Share Extension (receiving files from other apps) is not
   built: it needs an app group and a shared Keychain, so a signing team.
+- **Several accounts share one store, scoped by key** rather than one SwiftData store per account: one container,
+  one migration path, and a detach is a delete by prefix. The account's id is a UUID the app makes (not the address:
+  an address may change and a suite may be attached twice by mistake -- the same suite and address signed in again
+  replaces the tokens of the account already there). A switch builds the tabs afresh (`MainView.id`), and every mail
+  change works on the account that was on screen when it began, so a late answer never lands in another account.
+  On an iPhone the control sits beside the folder button, its width measured against the room Select and Write
+  leave (a label that grows after the first layout pushes them into an overflow menu that stays); in the iPad's split
+  view the list column is too narrow for that, so the control heads the list. `-HearthDemoAccounts` (with
+  `-HearthSimulateOffline`) seeds two made-up accounts for the UI tests and screenshots.
 - **Modules**: `HearthKit` is a local Swift package with three libraries -- `HearthAPI`, `HearthAuth`, `HearthCache` --
   holding everything testable. The plan's `HearthUI`, `HearthMail`, `HearthDrive`, `HearthNotes` and `HearthChat`
   are folders of the app target (`App/Sources/Common|Mail|Drive|Notes|Chat`), not packages: views need no public
