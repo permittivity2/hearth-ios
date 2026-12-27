@@ -23,6 +23,13 @@ struct MailRoot: View {
             ComposeView(draft: draft)
         }
         .task(id: model.refreshTick) { await model.loadFolders() }
+        // a notification's tap: its message (the account was switched to first)
+        .onChange(of: model.openRequest, initial: true) { _, route in
+            guard let route, route.account == model.active?.id else { return }
+            folder = route.mailbox
+            selection = MailSelection(mailbox: route.mailbox, uid: route.uid)
+            model.openRequest = nil
+        }
     }
 
     /// An iPhone: the folder's list, the folders in a menu, the message pushed.

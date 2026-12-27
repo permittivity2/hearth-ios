@@ -33,6 +33,17 @@ struct MailList: View {
     private var isDrafts: Bool { folders.first { $0.name == mailbox }?.role == "drafts" || mailbox == "Drafts" }
 
     @Environment(\.horizontalSizeClass) private var sizeClass
+    /// The list's width; the window's until measured, so the account label has its final length at the first layout
+    /// (a label that grows after it pushes Select and Write into an overflow menu that stays).
+    @State private var width: CGFloat = AccountSwitcher.windowWidth
+
+    /// The room the account control has: the column's width less the margins, the button on its left (the folders,
+    /// or the iPad's sidebar button) and the buttons on the right (Select and Write, or Select all and Done).
+    private var switcherWidth: CGFloat {
+        // sized for Select and Write even while the list is empty, so the label does not grow and push them into an overflow
+        let trailing: CGFloat = editing ? 190 : 128
+        return max(width - 16 - 44 - 28 - 12 - trailing - 16 - 24, 56)
+    }
 
     var body: some View {
         Group {
@@ -52,7 +63,15 @@ struct MailList: View {
         .onSubmit(of: .search) { Task { await search() } }
         .onChange(of: query) { _, q in if q.isEmpty { results = nil; searchNote = nil } }
         .refreshable { await load() }
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
         .toolbar {
+            // the active account, beside the folder button (`AccountSwitcher`)
+            if #available(iOS 26.0, *) {
+                ToolbarItem(placement: .topBarLeading) { AccountSwitcher(maxWidth: switcherWidth) }
+                    .sharedBackgroundVisibility(.hidden)
+            } else {
+                ToolbarItem(placement: .topBarLeading) { AccountSwitcher(maxWidth: switcherWidth) }
+            }
             ToolbarItemGroup(placement: .primaryAction) {
                 if editing {
                     Button(picked.count == items.count && !items.isEmpty ? "Select none" : "Select all") {

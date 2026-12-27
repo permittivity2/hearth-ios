@@ -20,15 +20,18 @@
 		58D0B028ED486ABB62427167 /* MailRoot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39202D271748537F74977627 /* MailRoot.swift */; };
 		597068DD9C1EA52A5AB6856F /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CEBC07916EE4391A079A26A /* SettingsView.swift */; };
 		5F4F62940B29E832F7A1514F /* QRScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DBFD4D2D2679885CAEECABD /* QRScanner.swift */; };
+		6B28E4A9D7E10BC4A8DEE211 /* AccountContext.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D4439033E72C97407C47887 /* AccountContext.swift */; };
 		7B1614ED8630B5487EE74B84 /* Format.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C68B2CB734F2493522D640E /* Format.swift */; };
 		7B73FCF5CA689EECA65A9577 /* HearthApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97F6E6644BA285C71A5F1EE9 /* HearthApp.swift */; };
 		874101BB30D4CB3DDDDFF819 /* LockView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C95E4F424BB1F882EE0B7 /* LockView.swift */; };
+		96340DEE750E180C9505F7B7 /* AccountSwitcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8309E4AA67DB1F49885B76E3 /* AccountSwitcher.swift */; };
 		AB391F49F95AAF101816D808 /* ComposeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F67A50026AF720215B5139DA /* ComposeView.swift */; };
 		BA8760233DAFB2AA4BDCB6CB /* DriveView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F45434ED54FCC306E7E2B68 /* DriveView.swift */; };
 		BC0733B346350EEA545E4BDA /* HearthCache in Frameworks */ = {isa = PBXBuildFile; productRef = 4FDDE3AD85245D9989B39487 /* HearthCache */; };
 		BC5F64B5DDA1ACC0D6C5A670 /* MessageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAAF04C260FE4567B0F8AE9D /* MessageView.swift */; };
 		C8D1C5B3DE735F39E74EA795 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 4D691D6F8B9BE09798119578 /* Assets.xcassets */; };
 		DE210DA5F55A4F706BC4104D /* NotesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7876DB9DB245662DE158B90E /* NotesView.swift */; };
+		EC1D0052890633001A16AEB4 /* DemoAccounts.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2D2352DA2CD7B595F79014A /* DemoAccounts.swift */; };
 		F320A3EC76839148901511C6 /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83E0F1639918063126F2E303 /* ChatView.swift */; };
 		F69643F668B3D6F73DCBA497 /* MailStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB375815F1CDBC50B5448DC7 /* MailStore.swift */; };
 		FED60E2DBFAE9647BF24E25B /* MailList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26DC390E52642030E8D32DB0 /* MailList.swift */; };
@@ -57,12 +60,15 @@
 		63150A10E584F749CC682869 /* AppConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppConfig.swift; sourceTree = "<group>"; };
 		6CEBC07916EE4391A079A26A /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		7876DB9DB245662DE158B90E /* NotesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotesView.swift; sourceTree = "<group>"; };
+		8309E4AA67DB1F49885B76E3 /* AccountSwitcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountSwitcher.swift; sourceTree = "<group>"; };
 		83E0F1639918063126F2E303 /* ChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatView.swift; sourceTree = "<group>"; };
 		914EB7B564FE660244F30965 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		97F6E6644BA285C71A5F1EE9 /* HearthApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HearthApp.swift; sourceTree = "<group>"; };
+		9D4439033E72C97407C47887 /* AccountContext.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountContext.swift; sourceTree = "<group>"; };
 		9F45434ED54FCC306E7E2B68 /* DriveView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DriveView.swift; sourceTree = "<group>"; };
 		9FCD2542988F789452B3A55B /* Hearth.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Hearth.xcconfig; sourceTree = "<group>"; };
 		AB1C95E4F424BB1F882EE0B7 /* LockView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LockView.swift; sourceTree = "<group>"; };
+		B2D2352DA2CD7B595F79014A /* DemoAccounts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoAccounts.swift; sourceTree = "<group>"; };
 		BBB415D370BC05F3121EA073 /* Hearth.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Hearth.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		CE31F20DCFEC64585CE6172A /* HearthUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = HearthUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		D23AFC5AAE01C8AD533525F4 /* HearthKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = HearthKit; path = HearthKit; sourceTree = SOURCE_ROOT; };
@@ -143,6 +149,16 @@
 			path = Mail;
 			sourceTree = "<group>";
 		};
+		748A4B3F10EBBF32A7B65DF8 /* Accounts */ = {
+			isa = PBXGroup;
+			children = (
+				9D4439033E72C97407C47887 /* AccountContext.swift */,
+				8309E4AA67DB1F49885B76E3 /* AccountSwitcher.swift */,
+				B2D2352DA2CD7B595F79014A /* DemoAccounts.swift */,
+			);
+			path = Accounts;
+			sourceTree = "<group>";
+		};
 		98F50AE03A1AFB85C69BC3DE /* Products */ = {
 			isa = PBXGroup;
 			children = (
@@ -165,6 +181,7 @@
 			children = (
 				914EB7B564FE660244F30965 /* AppModel.swift */,
 				97F6E6644BA285C71A5F1EE9 /* HearthApp.swift */,
+				748A4B3F10EBBF32A7B65DF8 /* Accounts */,
 				AA5B230FAEC31BBC82246C78 /* Chat */,
 				A1EC24A6D5C90715B584FC13 /* Common */,
 				43C890B01A6385915F371AEF /* Drive */,
@@ -350,10 +367,13 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				6B28E4A9D7E10BC4A8DEE211 /* AccountContext.swift in Sources */,
+				96340DEE750E180C9505F7B7 /* AccountSwitcher.swift in Sources */,
 				2856F533E33435F0460F9926 /* AppConfig.swift in Sources */,
 				545A81A3D90CCF8B914A7922 /* AppModel.swift in Sources */,
 				F320A3EC76839148901511C6 /* ChatView.swift in Sources */,
 				AB391F49F95AAF101816D808 /* ComposeView.swift in Sources */,
+				EC1D0052890633001A16AEB4 /* DemoAccounts.swift in Sources */,
 				BA8760233DAFB2AA4BDCB6CB /* DriveView.swift in Sources */,
 				7B1614ED8630B5487EE74B84 /* Format.swift in Sources */,
 				7B73FCF5CA689EECA65A9577 /* HearthApp.swift in Sources */,

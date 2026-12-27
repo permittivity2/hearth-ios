@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The tabs follow the suite's index: Mail (its badge the inbox's unread count), Drive, Notes and Search when it lists
+/// The tabs follow the active account's suite's index (a switch of account builds them afresh): Mail (its badge the inbox's unread count), Drive, Notes and Search when it lists
 /// them, Chat the day it does, Settings always.
 /// On an iPad (iOS 18) the tab bar becomes a sidebar.
 struct MainView: View {
@@ -30,6 +30,10 @@ struct MainView: View {
             SettingsView().tabItem { Label("Settings", systemImage: "gearshape") }.tag("settings")
         }
         .modifier(SidebarAdaptable())
+        .onChange(of: model.openRequest, initial: true) { _, r in if r != nil { tab = "mail" } }
+        .sheet(isPresented: Binding(get: { model.showModifyDomains }, set: { model.showModifyDomains = $0 })) {
+            ModifyDomainsView()
+        }
     }
 }
 

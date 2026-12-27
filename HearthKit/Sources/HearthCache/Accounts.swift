@@ -25,7 +25,8 @@ public struct AccountMail: Sendable, Equatable {
 /// own cursor; one account that cannot be reached does not stop the others.
 public enum MultiPoll {
     /// `check` polls one account and returns its new messages; the new messages of all, in the order of `accounts`.
-    public static func run(_ accounts: [String], check: (String) async throws -> [MailChange]) async -> (new: [AccountMail], failed: [String]) {
+    public static func run(_ accounts: [String], isolation: isolated (any Actor)? = #isolation,
+                           check: (String) async throws -> [MailChange]) async -> (new: [AccountMail], failed: [String]) {
         var new: [AccountMail] = []
         var failed: [String] = []
         for a in accounts {

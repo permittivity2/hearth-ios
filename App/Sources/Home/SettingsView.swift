@@ -13,12 +13,18 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("Account") {
-                    LabeledContent("Address", value: model.account?.email ?? "--")
+                Section {
+                    LabeledContent("Address", value: model.account?.email ?? model.active?.email ?? "--")
                     LabeledContent("Suite", value: model.baseDomain ?? "--")
                     if let v = model.index.hearthd { LabeledContent("Suite version", value: "hearthd \(v)") }
                     if let suite = model.api?.suite {
                         Link("Account page", destination: suite.accountBase)
+                    }
+                    Button("Modify Hearth Domains") { model.signInError = nil; model.showModifyDomains = true }
+                        .accessibilityIdentifier("settingsModifyDomains")
+                } header: { Text("Account") } footer: {
+                    if model.accounts.count > 1 {
+                        Text("\(model.accounts.count) accounts attached; the menu by the mail list's title switches between them. Appearance, the lock and the notifications switch are for every account.")
                     }
                 }
                 .hearthRow()
@@ -55,7 +61,7 @@ struct SettingsView: View {
                         }
                         .accessibilityIdentifier("notifyToggle")
                 } header: { Text("On this device") } footer: {
-                    Text("iOS checks for new mail in the background when it sees fit -- not on a schedule; opening the app always checks.")
+                    Text("For every attached account. iOS checks for new mail in the background when it sees fit -- not on a schedule; opening the app always checks, and while it is open the other accounts are checked every two minutes.")
                 }
                 .hearthRow()
                 Section {
@@ -75,14 +81,14 @@ struct SettingsView: View {
                 }
                 .hearthRow()
                 Section {
-                    Button("Sign out", role: .destructive) { confirmSignOut = true }
+                    Button(model.accounts.count > 1 ? "Sign out of this account" : "Sign out", role: .destructive) { confirmSignOut = true }
                         .accessibilityIdentifier("signOutButton")
                 }
                 .hearthRow()
             }
             .hearthList()
             .navigationTitle("Settings")
-            .confirmationDialog("Sign out? The app is disconnected from the suite and the copy on this device is removed.", isPresented: $confirmSignOut, titleVisibility: .visible) {
+            .confirmationDialog("Sign out of \(model.active?.label ?? "")? The app is disconnected from it and its copy on this device is removed.", isPresented: $confirmSignOut, titleVisibility: .visible) {
                 Button("Sign out", role: .destructive) { Task { await model.signOut() } }
             }
             .onAppear {

@@ -50,6 +50,10 @@ struct ComposeView: View {
         NavigationStack {
             Form {
                 Section {
+                    // several accounts attached: say which one it goes out from
+                    if model.accounts.count > 1, let from = model.active?.label {
+                        LabeledContent("From", value: from).accessibilityIdentifier("composeFrom")
+                    }
                     field("To", text: $draft.to, id: "toField")
                     field("Cc", text: $draft.cc, id: "ccField")
                     field("Bcc", text: $draft.bcc, id: "bccField")
@@ -141,13 +145,15 @@ struct ComposeView: View {
     private func send() async {
         working = true
         defer { working = false }
+        // the account the message goes out from: the one on screen when Send was tapped
+        guard let ctx = model.active else { return }
         do {
-            try model.cache.enqueue(request, draftUid: draft.draftUid, files: files)
-            await model.flushOutbox()
-            if let refused = model.cache.outbox().last(where: { $0.refused }) {
+            try ctx.cache.enqueue(request, draftUid: draft.draftUid, files: files)
+            await model.flushOutbox(ctx)
+            if let refused = ctx.cache.outbox().last(where: { $0.refused }) {
                 error = refused.lastError
-                model.cache.removeFromOutbox(refused)
-                model.refreshOutboxCount()
+                ctx.cache.removeFromOutbox(refused)
+                ctx.refreshOutboxCount()
                 return
             }
             dismiss()

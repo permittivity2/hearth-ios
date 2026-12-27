@@ -7,31 +7,31 @@ import HearthAPI
 import HearthAuth
 import HearthCache
 
-/// The app's state: signed out (the onboarding), or one session of one suite with its API, its index, the copy on
-/// the device and the outbox. One instance, made by `HearthApp`, handed to every screen through the environment.
+/// The app's state: signed out (the onboarding), or one or more attached accounts -- each a suite with its session,
+/// API, index, copy on the device and outbox (`AccountContext`) -- one of them active: the one Mail, Drive, Notes and
+/// Search show. One instance, made by `HearthApp`, handed to every screen through the environment; the screens read
+/// the active account through the forwarding properties below (`api`, `index`, `cache`, `mail`, ...).
 @MainActor
 @Observable
 final class AppModel {
     enum Phase: Equatable { case starting, signedOut, signedIn }
 
     private(set) var phase: Phase = .starting
-    private(set) var api: SuiteAPI?
-    private(set) var index: AbilityIndex = .empty
-    private(set) var account: Account?
-    private(set) var baseDomain: String?
+    /// Every attached account, in the order attached.
+    private(set) var accounts: [AccountContext] = []
+    /// The account on screen (remembered across launches).
+    private(set) var activeId: String?
     var signInError: String?
     var signingIn = false
-    /// The suite and address a connect link (or a scanned QR) gave the onboarding.
+    /// The suite and address a connect link (or a scanned QR) gave the onboarding or the Modify screen.
     var connect: ConnectLink?
+    /// The Modify Hearth Domains screen (the account menu's last item; a connect link for a suite not attached).
+    var showModifyDomains = false
     var online = true
-    var outboxCount = 0
-    var lastOutboxError: String?
     /// Bumped when a list should be asked again (an outbox round sent something, the app came back).
     var refreshTick = 0
-    /// The folders, their counts and the headers on screen, with the changes in flight (`MailStore.swift`).
-    var mail = MailState()
-    /// A change the suite refused and the app put back, in words (shown over the mail list).
-    var mailNotice: String?
+    /// A message a notification's tap asked for: the mail list of its account opens it.
+    var openRequest: MailNotificationRoute?
     /// Light, dark or as the system is (Settings).
     var appearance: Appearance = Appearance(stored: UserDefaults.standard.string(forKey: Appearance.key)) {
         didSet { UserDefaults.standard.set(appearance.rawValue, forKey: Appearance.key) }
@@ -41,30 +41,35 @@ final class AppModel {
         didSet { UserDefaults.standard.set(signInMode.rawValue, forKey: SignInMode.key) }
     }
 
-    let cache: Cache
-    let sessions: SessionManager
+    /// The whole store; each account sees its part (`Cache.scoped`).
+    let rootCache: Cache
     let endpoints = OAuthEndpoints()
     let lock = AppLock()
     private let sessionStore: SessionStore
     private let monitor = NWPathMonitor()
     private var webSignIn: WebSignIn?
+    private let urlSession: URLSession
+    private let noAccountCache: Cache
+    static let activeKey = "activeAccount"
 
     init() {
         let keychain = KeychainStore(service: AppConfig.bundleId + ".session")
         sessionStore = SessionStore(store: keychain)
         // the copy on the device; an in-memory one when the store cannot open (it is only a copy)
-        cache = (try? Cache()) ?? (try! Cache(inMemory: true))
-        // `-HearthResetState` (the UI tests): a fresh install's state -- before the session manager reads the Keychain
-        if ProcessInfo.processInfo.arguments.contains("-HearthResetState") {
-            sessionStore.clearSession()
-            cache.clearAll()
-            UserDefaults.standard.removeObject(forKey: "lockEnabled")
-            UserDefaults.standard.removeObject(forKey: "notifyNewMail")
-            UserDefaults.standard.removeObject(forKey: Appearance.key)
-            UserDefaults.standard.removeObject(forKey: SignInMode.key)
-        }
-        // `-HearthAppearance light|dark|system` and `-HearthSignInMode private|safari` (the UI tests)
+        rootCache = (try? Cache()) ?? (try! Cache(inMemory: true))
+        noAccountCache = rootCache.scoped("-")
         let args = ProcessInfo.processInfo.arguments
+        urlSession = args.contains("-HearthSimulateOffline") ? OfflineURLProtocol.session : .shared
+        // `-HearthResetState` (the UI tests): a fresh install's state -- before the accounts are read
+        if args.contains("-HearthResetState") {
+            sessionStore.removeAllAccounts()
+            rootCache.clearAll()
+            for k in ["lockEnabled", "notifyNewMail", Appearance.key, SignInMode.key, Self.activeKey] { UserDefaults.standard.removeObject(forKey: k) }
+        }
+        // `-HearthDemoAccounts` (the UI tests, with -HearthSimulateOffline): two attached accounts with copies of their
+        // inboxes, nothing asked of a suite
+        if args.contains("-HearthDemoAccounts") { DemoAccounts.seed(store: sessionStore, cache: rootCache) }
+        // `-HearthAppearance light|dark|system` and `-HearthSignInMode private|safari` (the UI tests)
         if let i = args.firstIndex(of: "-HearthAppearance"), i + 1 < args.count, let a = Appearance(rawValue: args[i + 1]) {
             UserDefaults.standard.set(a.rawValue, forKey: Appearance.key)
         }
@@ -73,7 +78,6 @@ final class AppModel {
         }
         appearance = Appearance(stored: UserDefaults.standard.string(forKey: Appearance.key))
         signInMode = SignInMode(stored: UserDefaults.standard.string(forKey: SignInMode.key))
-        sessions = SessionManager(store: sessionStore, endpoints: endpoints)
         monitor.pathUpdateHandler = { [weak self] path in
             Task { @MainActor in
                 guard let self else { return }
@@ -85,44 +89,108 @@ final class AppModel {
         monitor.start(queue: DispatchQueue(label: "hearth.network"))
     }
 
+    // MARK: the active account, as the screens read it
+
+    var active: AccountContext? { accounts.first { $0.id == activeId } ?? accounts.first }
+    var api: SuiteAPI? { active?.api }
+    var index: AbilityIndex { active?.index ?? .empty }
+    var account: Account? { active?.account }
+    var baseDomain: String? { active?.baseDomain }
+    var cache: Cache { active?.cache ?? noAccountCache }
+    var mail: MailState {
+        get { active?.mail ?? MailState() }
+        set { active?.mail = newValue }
+    }
+    var mailNotice: String? {
+        get { active?.mailNotice }
+        set { active?.mailNotice = newValue }
+    }
+    var outboxCount: Int { active?.outboxCount ?? 0 }
+    var lastOutboxError: String? { active?.lastOutboxError }
+
+    func context(_ id: String) -> AccountContext? { accounts.first { $0.id == id } }
+
+    /// The unread counts: the total (the app icon) and the accounts not on screen (the red number by the menu).
+    var unreadTotals: UnreadTotals {
+        UnreadTotals(unread: Dictionary(accounts.map { ($0.id, $0.unread) }, uniquingKeysWith: +), active: active?.id)
+    }
+
     // MARK: start
 
     func start() async {
-        await sessions.setOnSignedOut { [weak self] in await self?.signedOutByServer() }
-        guard let s = await sessions.session, let suite = try? Suite.of(s.baseDomain) else {
+        // 0.2.0 kept one session: it becomes the first account, its copy and outbox with it -- no new sign-in
+        if let migrated = sessionStore.migrateLegacySession() {
+            rootCache.adoptUnscoped(into: migrated)
+            if UserDefaults.standard.string(forKey: Self.activeKey) == nil { UserDefaults.standard.set(migrated, forKey: Self.activeKey) }
+        }
+        for record in sessionStore.accounts() where sessionStore.session(record.id) != nil {
+            accounts.append(makeContext(record))
+        }
+        // a record whose session is gone (the Keychain lost it) is dropped
+        for record in sessionStore.accounts() where context(record.id) == nil {
+            sessionStore.removeAccount(record.id, redirect: AppConfig.redirectURI)
+        }
+        guard !accounts.isEmpty else {
             phase = .signedOut
             return
         }
-        enter(suite: suite)
-        index = cache.get(Cache.indexKey, as: AbilityIndex.self)?.value ?? .empty
-        account = cache.get(Cache.accountKey, as: Account.self)?.value
+        let remembered = UserDefaults.standard.string(forKey: Self.activeKey)
+        activeId = context(remembered ?? "")?.id ?? accounts.first?.id
         phase = .signedIn
         lock.lockOnColdStart()
         if ProcessInfo.processInfo.arguments.contains("-HearthNotifyOnForeground") {
             notifyNewMail = true
             _ = await Notifier.requestPermission()
         }
-        await refreshIndex()
-        await flushOutbox()
-        // the poll's bookmark: the first check only sets the cursor
-        if cache.get(Cache.cursorKey, as: String.self) == nil { await checkMail(notify: false) }
+        await updateBadge()
+        for ctx in accounts {
+            await refreshIndex(ctx)
+            await flushOutbox(ctx)
+        }
+        // the poll's bookmark per account: the first check only sets the cursor
+        await checkMail(notifyActive: false, notifyOthers: false)
+        startForegroundPoll()
     }
 
-    private func enter(suite: Suite) {
-        baseDomain = suite.baseDomain
-        let session: URLSession = ProcessInfo.processInfo.arguments.contains("-HearthSimulateOffline") ? OfflineURLProtocol.session : .shared
-        api = SuiteAPI(client: HearthClient(suite: suite, tokens: sessions, session: session, userAgent: "Hearth-iOS/\(AppConfig.version)"))
+    private func makeContext(_ record: AccountRecord) -> AccountContext {
+        let ctx = AccountContext(record: record, store: sessionStore, endpoints: endpoints, cache: rootCache, urlSession: urlSession)
+        let id = record.id
+        let onSignedOut: @Sendable () async -> Void = { [weak self] in await self?.signedOutByServer(id) }
+        Task { await ctx.sessions.setOnSignedOut(onSignedOut) }
+        ctx.refreshOutboxCount()
+        return ctx
     }
 
-    func refreshIndex() async {
-        guard let api else { return }
-        if let i = try? await api.index() { index = i; cache.put(Cache.indexKey, i) }
-        if let a = try? await api.account() { account = a; cache.put(Cache.accountKey, a) }
+    func refreshIndex() async { if let active { await refreshIndex(active) } }
+
+    func refreshIndex(_ ctx: AccountContext) async {
+        if let i = try? await ctx.api.index() { ctx.index = i; ctx.cache.put(Cache.indexKey, i) }
+        if let a = try? await ctx.api.account() {
+            ctx.account = a
+            ctx.cache.put(Cache.accountKey, a)
+            if ctx.email != a.email {
+                ctx.email = a.email
+                try? sessionStore.upsert(AccountRecord(id: ctx.id, baseDomain: ctx.baseDomain, email: a.email))
+            }
+        }
     }
 
-    // MARK: sign-in
+    // MARK: switching
 
-    /// Discovery, registration (once per suite), the login in the web sheet, the code exchange, the index.
+    /// Mail, Drive, Notes and Search show `id` from now on (and at the next launch).
+    func switchTo(_ id: String) {
+        guard let ctx = context(id), ctx.id != active?.id else { return }
+        activeId = ctx.id
+        UserDefaults.standard.set(ctx.id, forKey: Self.activeKey)
+        refreshTick += 1
+        Task { await updateBadge() }
+    }
+
+    // MARK: sign-in (the first account, or attaching another)
+
+    /// Discovery, registration (once per suite), the login in the web sheet, the code exchange, the index. The
+    /// account is attached beside the others (the same suite and address again: its tokens are replaced) and becomes
+    /// the active one.
     func signIn(domain: String, email: String?) async {
         signInError = nil
         signingIn = true
@@ -155,74 +223,118 @@ final class AppModel {
                 signInError = why
             case .code(let code):
                 let tokens = try await endpoints.exchange(found.oauth, clientId: clientId, code: code, verifier: request.pkce.verifier, redirectUri: redirect)
-                let session = StoredSession(baseDomain: suite.baseDomain, email: hint, clientId: clientId, oauth: found.oauth,
-                                            tokens: TokenSet.from(tokens, now: Date().timeIntervalSince1970))
-                try await sessions.signIn(session)
-                cache.clearAll()
-                enter(suite: suite)
-                await refreshIndex()
+                let tokenSet = TokenSet.from(tokens, now: Date().timeIntervalSince1970)
+                // who signed in: the suite's answer, else the address typed
+                let probe = SuiteAPI(client: HearthClient(suite: suite, tokens: StaticToken(tokenSet.accessToken), session: urlSession, userAgent: "Hearth-iOS/\(AppConfig.version)"))
+                let who = (try? await probe.account())?.email ?? hint
+                let existing = sessionStore.accounts().first { $0.isSame(baseDomain: suite.baseDomain, email: who) }
+                let id = existing?.id ?? UUID().uuidString
+                let session = StoredSession(baseDomain: suite.baseDomain, email: who, clientId: clientId, oauth: found.oauth, tokens: tokenSet)
+                try sessionStore.save(session, for: id)
+                try sessionStore.upsert(AccountRecord(id: id, baseDomain: suite.baseDomain, email: who))
+                let ctx = makeContext(AccountRecord(id: id, baseDomain: suite.baseDomain, email: who))
+                if let i = accounts.firstIndex(where: { $0.id == id }) { accounts[i] = ctx } else { accounts.append(ctx) }
+                await refreshIndex(ctx)
                 connect = nil
                 lock.afterSignIn()
+                activeId = id
+                UserDefaults.standard.set(id, forKey: Self.activeKey)
                 phase = .signedIn
+                showModifyDomains = false
+                refreshTick += 1
+                // the new account's bookmark for the poll
+                await checkMail(ctx, notify: false)
+                await updateBadge()
+                startForegroundPoll()
             }
         } catch {
             signInError = userMessage(error)
         }
     }
 
-    /// Sign out: the tokens revoked at the suite, the copy and the outbox gone.
+    /// Sign out of the active account (Settings).
     func signOut() async {
-        await sessions.revokeAndSignOut()
-        clearLocal()
+        if let active { await detach(active.id) }
     }
 
-    private func signedOutByServer() async {
-        // the refresh was refused: the app was disconnected, or its client removed; register afresh next time
-        if let bd = baseDomain { sessionStore.forgetClientId(for: bd, redirect: AppConfig.redirectURI) }
-        clearLocal()
-        signInError = String(localized: "The suite signed this app out (it was disconnected on the account page, or the sign-in aged out). Sign in again.")
+    /// Detach an account: its tokens revoked at its suite (best effort), its Keychain items, its copy, its outbox and
+    /// its notifications removed from this device. Nothing on the suite changes. The next account becomes active;
+    /// with none left, the onboarding.
+    func detach(_ id: String, revoke: Bool = true) async {
+        guard let ctx = context(id) else { return }
+        if revoke { await ctx.sessions.revokeAndSignOut() } else { await ctx.sessions.forget() }
+        removeLocal(ctx)
     }
 
-    private func clearLocal() {
-        cache.clearAll()
-        api = nil
-        mail = MailState()
-        mailNotice = nil
+    private func removeLocal(_ ctx: AccountContext) {
+        sessionStore.removeAccount(ctx.id, redirect: AppConfig.redirectURI)
+        ctx.cache.clearAll()
+        let gone = ctx.id
+        Task { await Notifier.remove(account: gone) }
+        accounts.removeAll { $0.id == ctx.id }
+        if activeId == ctx.id || context(activeId ?? "") == nil {
+            activeId = accounts.first?.id
+            if let a = activeId { UserDefaults.standard.set(a, forKey: Self.activeKey) } else { UserDefaults.standard.removeObject(forKey: Self.activeKey) }
+        }
+        if accounts.isEmpty {
+            phase = .signedOut
+            showModifyDomains = false
+            stopForegroundPoll()
+        }
+        refreshTick += 1
         Task { await updateBadge() }
-        index = .empty
-        account = nil
-        outboxCount = 0
-        phase = .signedOut
+    }
+
+    private func signedOutByServer(_ id: String) async {
+        guard let ctx = context(id) else { return }
+        // the refresh was refused: the app was disconnected, or its client removed; register afresh next time
+        sessionStore.forgetClientId(for: ctx.baseDomain, redirect: AppConfig.redirectURI)
+        let label = ctx.label
+        removeLocal(ctx)
+        let why = String(localized: "The suite signed \(label) out of this app (it was disconnected on the account page, or the sign-in aged out). Sign in again to attach it.")
+        if accounts.isEmpty { signInError = why } else { active?.mailNotice = why }
     }
 
     // MARK: links
 
     func handle(url: URL) {
-        if let link = ConnectLink.parse(url) {
-            connect = link
-            if phase == .signedIn, link.baseDomain != baseDomain {
-                signInError = String(localized: "That link is for \(link.baseDomain); sign out first to connect to another suite.")
-            }
+        guard let link = ConnectLink.parse(url) else { return }
+        connect = link
+        guard phase == .signedIn else { return }
+        // a suite and address already attached: show it; another: the Modify screen, filled in
+        if let known = accounts.first(where: { $0.baseDomain == link.baseDomain && (link.email == nil || $0.label.lowercased() == AccountLabel.address(email: link.email, baseDomain: $0.baseDomain).lowercased() || $0.account?.email.lowercased() == link.email?.lowercased()) }) {
+            switchTo(known.id)
+            connect = nil
+        } else {
+            signInError = nil
+            showModifyDomains = true
         }
+    }
+
+    /// A notification's tap: its account on screen, its message open.
+    func open(_ route: MailNotificationRoute) {
+        guard context(route.account) != nil else { return }
+        switchTo(route.account)
+        openRequest = route
     }
 
     // MARK: outbox
 
-    func refreshOutboxCount() {
-        let box = cache.outbox()
-        outboxCount = box.count
-        lastOutboxError = box.last(where: { $0.lastError != nil })?.lastError
+    func refreshOutboxCount() { active?.refreshOutboxCount() }
+
+    /// Every account's outbox.
+    func flushOutbox() async {
+        for ctx in accounts { await flushOutbox(ctx) }
     }
 
-    private var flushing = false
-
-    /// One round at a time: the start, the network's return and the foreground may all ask at once.
-    func flushOutbox() async {
-        guard let api, !flushing else { return }
-        flushing = true
-        defer { flushing = false }
-        let index = self.index
-        let sender = OutboxSender(cache: cache) { request, files, draftUid in
+    /// One round at a time per account: the start, the network's return and the foreground may all ask at once.
+    func flushOutbox(_ ctx: AccountContext) async {
+        guard !ctx.flushing else { return }
+        ctx.flushing = true
+        defer { ctx.flushing = false }
+        let index = ctx.index
+        let api = ctx.api
+        let sender = OutboxSender(cache: ctx.cache) { request, files, draftUid in
             if files.isEmpty {
                 _ = try await api.mailSend(request)
             } else {
@@ -234,30 +346,53 @@ final class AppModel {
             if let draftUid { try? await api.draftDelete(uid: draftUid) }
         }
         let sent = await sender.flush()
-        refreshOutboxCount()
-        if sent > 0 { refreshTick += 1 }
+        ctx.refreshOutboxCount()
+        if sent > 0 && ctx.id == active?.id { refreshTick += 1 }
     }
 
-    // MARK: new mail
+    // MARK: new mail, for every account
 
     var notifyNewMail: Bool {
         get { UserDefaults.standard.bool(forKey: "notifyNewMail") }
         set { UserDefaults.standard.set(newValue, forKey: "notifyNewMail") }
     }
 
-    /// `mail-changes` from the kept cursor (the first call only sets it); returns the new unseen messages of INBOX
-    /// and raises a local notification for each when asked.
+    /// `mail-changes` for every attached account, each from its own cursor (the first call only sets it): the unread
+    /// counts move (the red number, the badge), and the new unseen messages of each INBOX raise a notification when
+    /// asked -- the active account's on screen only when `notifyActive`.
     @discardableResult
-    func checkMail(notify: Bool) async -> [MailChange] {
-        guard let api, index.hasMailChanges || index.abilities.isEmpty else { return [] }
-        let kept = cache.get(Cache.cursorKey, as: String.self)?.value
-        guard let changes = try? await api.mailChanges(since: kept) else { return [] }
-        if let c = changes.cursor { cache.put(Cache.cursorKey, c) }
+    func checkMail(notifyActive: Bool, notifyOthers: Bool) async -> [AccountMail] {
+        let activeNow = active?.id
+        let (new, _) = await MultiPoll.run(accounts.map(\.id)) { id in
+            guard let ctx = self.context(id) else { return [] }
+            return await self.checkMail(ctx, notify: id == activeNow ? notifyActive : notifyOthers)
+        }
+        await updateBadge()
+        return new
+    }
+
+    /// The background check and the tests: every account, every notification.
+    @discardableResult
+    func checkMail(notify: Bool) async -> [AccountMail] { await checkMail(notifyActive: notify, notifyOthers: notify) }
+
+    /// One account's poll; its new unseen INBOX messages.
+    @discardableResult
+    func checkMail(_ ctx: AccountContext, notify: Bool) async -> [MailChange] {
+        guard !ctx.checking, ctx.index.hasMailChanges || ctx.index.abilities.isEmpty else { return [] }
+        ctx.checking = true
+        defer { ctx.checking = false }
+        let kept = ctx.cache.get(Cache.cursorKey, as: String.self)?.value
+        guard let changes = try? await ctx.api.mailChanges(since: kept) else { return [] }
+        if let c = changes.cursor { ctx.cache.put(Cache.cursorKey, c) }
+        if let n = MailPoll.inboxUnseen(changes) {
+            ctx.mail.noteInboxUnread(n)
+            ctx.cache.put(Cache.inboxUnreadKey, n)
+        }
         let new = MailPoll.newMessages(changes, hadCursor: kept != nil)
         if notify && notifyNewMail {
-            for m in new.prefix(5) { await Notifier.post(m) }
+            for m in new.prefix(5) { await Notifier.post(m, account: ctx) }
         }
-        if !new.isEmpty { refreshTick += 1 }
+        if !new.isEmpty && ctx.id == active?.id { refreshTick += 1 }
         return new
     }
 
@@ -271,10 +406,28 @@ final class AppModel {
     func cameToForeground() async {
         guard phase == .signedIn else { return }
         // `-HearthNotifyOnForeground` (the UI tests): the foreground check raises the notification the background one would
-        await checkMail(notify: ProcessInfo.processInfo.arguments.contains("-HearthNotifyOnForeground"))
+        let testNotify = ProcessInfo.processInfo.arguments.contains("-HearthNotifyOnForeground")
+        await checkMail(notifyActive: testNotify, notifyOthers: true)
         await flushOutbox()
         refreshTick += 1
+        startForegroundPoll()
     }
+
+    func wentToBackground() { stopForegroundPoll() }
+
+    /// While the app is open, every two minutes: the other accounts' counts and notifications stay current.
+    private var foregroundPoll: Task<Void, Never>?
+    private func startForegroundPoll() {
+        guard foregroundPoll == nil, !accounts.isEmpty else { return }
+        foregroundPoll = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(120))
+                guard !Task.isCancelled, let self else { return }
+                await self.checkMail(notifyActive: false, notifyOthers: true)
+            }
+        }
+    }
+    private func stopForegroundPoll() { foregroundPoll?.cancel(); foregroundPoll = nil }
 }
 
 enum Notifier {
@@ -282,15 +435,30 @@ enum Notifier {
         (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) ?? false
     }
 
-    static func post(_ m: MailChange) async {
+    /// One new message: the sender, the subject, and the account it came to (the subtitle); a tap opens it there.
+    @MainActor
+    static func post(_ m: MailChange, account ctx: AccountContext) async {
+        let route = MailNotificationRoute(account: ctx.id, mailbox: "INBOX", uid: m.uid)
         let c = UNMutableNotificationContent()
         c.title = Addresses.displayName(m.from)
+        c.subtitle = ctx.label
         c.body = m.subject ?? ""
         c.sound = .default
-        c.userInfo = ["mailbox": "INBOX", "uid": m.uid]
-        c.threadIdentifier = "mail"
-        let r = UNNotificationRequest(identifier: "mail-\(m.uid)", content: c, trigger: nil)
+        c.userInfo = route.userInfo
+        c.threadIdentifier = "mail-\(ctx.id)"
+        let r = UNNotificationRequest(identifier: route.identifier, content: c, trigger: nil)
         try? await UNUserNotificationCenter.current().add(r)
+    }
+
+    /// A detached account's notifications, shown or waiting, gone.
+    static func remove(account: String) async {
+        let center = UNUserNotificationCenter.current()
+        let shown = await center.deliveredNotifications()
+            .filter { ($0.request.content.userInfo["account"] as? String) == account }.map(\.request.identifier)
+        center.removeDeliveredNotifications(withIdentifiers: shown)
+        let waiting = await center.pendingNotificationRequests()
+            .filter { ($0.content.userInfo["account"] as? String) == account }.map(\.identifier)
+        center.removePendingNotificationRequests(withIdentifiers: waiting)
     }
 }
 

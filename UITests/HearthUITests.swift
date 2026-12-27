@@ -74,6 +74,22 @@ final class HearthUITests: XCTestCase {
         let email = app.textFields["emailField"]
         email.tap(); email.typeText(user)
         app.buttons["signInButton"].tap()
+        let mailList = app.descendants(matching: .any)["mailList"]
+        let (signedIn, allowed) = webSignIn(app, user: user, password: password, retryButton: "signInButton", until: mailList)
+        let mode = env["HEARTH_SIGNIN_MODE"] ?? "default"
+
+        // back in the app, in the lists
+        if !mailList.waitForExistence(timeout: 20) { shot("fail-after-sign-in") }
+        XCTAssertTrue(mailList.exists, "not in the lists after sign-in\n\(describe(app))")
+        sleep(2)
+        shot("06-home-after-sign-in-\(mode)")
+        print("SIGNIN-PROOF mode=\(mode) password-asked=\(signedIn) consent-page=\(allowed)")
+    }
+
+    /// The suite's sign-in in the web sheet: iOS's alert (a sheet shared with Safari), the login page (the password
+    /// typed, never printed), the consent page; until `done` shows. (asked the password, saw the consent page)
+    @discardableResult
+    func webSignIn(_ app: XCUIApplication, user: String, password: String, retryButton: String, until done: XCUIElement) -> (Bool, Bool) {
         let mode = env["HEARTH_SIGNIN_MODE"] ?? "default"
 
         // the system's consent alert: "<App> Wants to Use <login> to Sign In" -- shown for a sheet shared with
@@ -93,18 +109,17 @@ final class HearthUITests: XCTestCase {
         // the suite's pages in the web sheet: the sign-in page (unless Safari's cookie still has a session), then
         // the consent page "Allow <App>?" (unless this app was allowed before); then back in the app
         let safari = XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")
-        let mailList = app.descendants(matching: .any)["mailList"]
         var signedIn = false, allowed = false
         let deadline = Date().addingTimeInterval(120)
         var retried = false
-        while !mailList.exists && Date() < deadline {
+        while !done.exists && Date() < deadline {
             // a client the suite removed: the login says so in the sheet; closing it makes the app register afresh
             if !retried, safari.staticTexts["Unknown OAuth client."].exists || app.staticTexts["Unknown OAuth client."].exists {
                 shot("03b-unknown-client-\(mode)")
                 let close = safari.buttons["Cancel"].exists ? safari.buttons["Cancel"] : safari.buttons["Close"]
                 if close.exists { close.tap() } else { app.buttons["Close"].firstMatch.tap() }
                 sleep(2)
-                app.buttons["signInButton"].tap()
+                app.buttons[retryButton].tap()
                 if cont.waitForExistence(timeout: 5) { cont.tap() }
                 retried = true
                 print("SIGNIN-PROOF stale client: closed and signed in again")
@@ -139,12 +154,7 @@ final class HearthUITests: XCTestCase {
             sleep(1)
         }
 
-        // back in the app, in the lists
-        if !mailList.waitForExistence(timeout: 20) { shot("fail-after-sign-in") }
-        XCTAssertTrue(mailList.exists, "not in the lists after sign-in\n\(describe(app))")
-        sleep(2)
-        shot("06-home-after-sign-in-\(mode)")
-        print("SIGNIN-PROOF mode=\(mode) password-asked=\(signedIn) consent-page=\(allowed)")
+        return (signedIn, allowed)
     }
 
     // MARK: the lists (signed in by test01)
@@ -573,5 +583,157 @@ final class HearthUITests: XCTestCase {
         let last = app.staticTexts["THE LAST LINE"]
         _ = last
         app.buttons["Cancel"].tap()
+    }
+
+    // MARK: 0.3.0: several attached accounts
+
+    func accountMenu(_ app: XCUIApplication) -> XCUIElement { app.buttons["accountMenu"].firstMatch }
+
+    /// A row of the open account menu, by the account's label.
+    func menuRow(_ app: XCUIApplication, _ label: String) -> XCUIElement {
+        let byId = app.buttons["account-\(label)"].firstMatch
+        if byId.exists { return byId }
+        return app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
+    }
+
+    /// The red number beside the menu (0 when hidden).
+    func othersUnread(_ app: XCUIApplication) -> Int {
+        let e = app.descendants(matching: .any)["othersUnread"].firstMatch
+        if e.exists { return Int(e.label.filter(\.isNumber)) ?? 0 }
+        return Int((accountMenu(app).value as? String ?? "").filter(\.isNumber)) ?? 0
+    }
+
+    /// Two made-up accounts (example.net with 3 unread, example.org with 5), offline: the header, the menu, the
+    /// switch, the red number, Modify Hearth Domains and a detach. Runs with no suite (CI).
+    func test15_accountsOffline() throws {
+        let app = launch(reset: true, offline: true, extra: ["-HearthDemoAccounts"])
+        let menu = accountMenu(app)
+        XCTAssertTrue(menu.waitForExistence(timeout: 30), describe(app))
+        XCTAssertTrue(menu.label.contains("example.net"), menu.label)
+        // the other account's unread, in red; the tab badge is the active account's
+        XCTAssertEqual(othersUnread(app), 5, describe(app))
+        XCTAssertEqual(mailBadge(app), 3)
+        shot("50-accounts-header")
+        menu.tap()
+        let second = menuRow(app, "bob@example.org")
+        XCTAssertTrue(second.waitForExistence(timeout: 10), describe(app))
+        XCTAssertTrue(app.buttons["modifyDomains"].exists || app.buttons["Modify Hearth Domains"].exists, describe(app))
+        sleep(1)
+        shot("51-accounts-menu")
+        print("MENU-ROWS \(app.buttons.allElementsBoundByIndex.filter { $0.label.contains("@") || $0.label.contains("Modify") }.map(\.label))")
+        second.tap()
+        // switched: the header, the list and both numbers follow
+        XCTAssertTrue(row(app, "Welcome to the suite").waitForExistence(timeout: 10), describe(app))
+        XCTAssertTrue(accountMenu(app).label.contains("example.org"), accountMenu(app).label)
+        XCTAssertEqual(othersUnread(app), 3)
+        XCTAssertEqual(mailBadge(app), 5)
+        sleep(3)
+        print("SWITCHED buttons=\(app.navigationBars.buttons.allElementsBoundByIndex.map(\.label))")
+        shot("52-accounts-switched")
+        // Drive, Notes and Search follow too (they are built afresh); back to Mail
+        tab(app, "Settings")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'example.org' OR value CONTAINS 'example.org'")).firstMatch.waitForExistence(timeout: 10), describe(app))
+        tab(app, "Mail")
+        // Modify Hearth Domains: both listed; detach the one on screen
+        accountMenu(app).tap()
+        let modify = app.buttons["modifyDomains"].exists ? app.buttons["modifyDomains"] : app.buttons["Modify Hearth Domains"]
+        XCTAssertTrue(modify.waitForExistence(timeout: 5))
+        modify.tap()
+        XCTAssertTrue(app.textFields["attachDomainField"].waitForExistence(timeout: 10), describe(app))
+        XCTAssertTrue(app.buttons["detach-bob@example.org"].exists, describe(app))
+        sleep(1)
+        shot("53-modify-domains")
+        app.buttons["detach-bob@example.org"].tap()
+        let confirm = app.buttons["confirmDetach"].exists ? app.buttons["confirmDetach"].firstMatch : app.buttons.matching(NSPredicate(format: "label == 'Detach'")).element(boundBy: app.buttons.matching(NSPredicate(format: "label == 'Detach'")).count - 1)
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5), describe(app))
+        confirm.tap()
+        sleep(1)
+        XCTAssertFalse(app.buttons["detach-bob@example.org"].exists, describe(app))
+        shot("54-after-detach")
+        app.buttons["modifyDone"].tap()
+        // one account left: on screen, no red number, the menu still there
+        XCTAssertTrue(row(app, "Quarterly numbers").waitForExistence(timeout: 10), describe(app))
+        XCTAssertTrue(accountMenu(app).label.contains("example.net"))
+        XCTAssertEqual(othersUnread(app), 0)
+        // the detached account stays gone after a restart
+        app.terminate()
+        let again = launch(offline: true)
+        XCTAssertTrue(accountMenu(again).waitForExistence(timeout: 30))
+        accountMenu(again).tap()
+        XCTAssertTrue(app.buttons["modifyDomains"].waitForExistence(timeout: 5) || app.buttons["Modify Hearth Domains"].exists)
+        XCTAssertFalse(menuRow(again, "bob@example.org").exists, describe(again))
+        shot("55-one-account-menu")
+    }
+
+    var domain2: String? { env["HEARTH_DOMAIN2"] }
+    var user2: String? { env["HEARTH_USER2"] }
+    var password2: String? {
+        guard let p = env["HEARTH_PASS_FILE2"], let s = try? String(contentsOfFile: p, encoding: .utf8) else { return nil }
+        return s.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// A second suite attached beside the first (signed in by test01), from the menu's Modify Hearth Domains: the
+    /// same sign-in, then both in the menu, each with its count; a switch shows the other's inbox (headers only).
+    func test16_attachSecondDomain() throws {
+        guard let user, let domain2, let user2, let password2 else { throw XCTSkip("no second suite configured") }
+        let app = launch()
+        try requireSignedIn(app)
+        tab(app, "Mail")
+        let menu = accountMenu(app)
+        XCTAssertTrue(menu.waitForExistence(timeout: 20), describe(app))
+        menu.tap()
+        let modify = app.buttons["modifyDomains"].exists ? app.buttons["modifyDomains"] : app.buttons["Modify Hearth Domains"]
+        XCTAssertTrue(modify.waitForExistence(timeout: 5))
+        modify.tap()
+        let d = app.textFields["attachDomainField"]; XCTAssertTrue(d.waitForExistence(timeout: 10))
+        d.tap(); d.typeText(domain2)
+        let e = app.textFields["attachEmailField"]; e.tap(); e.typeText(user2)
+        shot("56-attach-form")
+        app.buttons["attachButton"].tap()
+        let list = app.descendants(matching: .any)["mailList"]
+        // the sheet closes once attached; the new account is on screen
+        let attached = NSPredicate(format: "label CONTAINS %@", domain2)
+        webSignIn(app, user: user2, password: password2, retryButton: "attachButton", until: app.buttons.matching(identifier: "accountMenu").matching(attached).firstMatch)
+        XCTAssertTrue(accountMenu(app).waitForExistence(timeout: 30), describe(app))
+        XCTAssertTrue(accountMenu(app).label.contains(domain2), accountMenu(app).label)
+        XCTAssertTrue(list.waitForExistence(timeout: 20))
+        sleep(4)
+        shot("57-second-domain-inbox")
+        accountMenu(app).tap()
+        let first = menuRow(app, String(user.split(separator: "@")[0]))
+        XCTAssertTrue(first.waitForExistence(timeout: 10), describe(app))
+        sleep(1)
+        shot("58-menu-two-live-accounts")
+        print("MENU-ROWS \(app.buttons.allElementsBoundByIndex.filter { $0.label.contains("@") }.map(\.label))")
+        first.tap()
+        sleep(3)
+        XCTAssertFalse(accountMenu(app).label.contains(domain2), accountMenu(app).label)
+        shot("59-switched-back")
+    }
+
+    /// The second suite detached again: gone from the menu and from Modify; the first stays signed in.
+    func test17_detachSecondDomain() throws {
+        guard let domain2, let user2 else { throw XCTSkip("no second suite configured") }
+        let app = launch()
+        try requireSignedIn(app)
+        tab(app, "Mail")
+        XCTAssertTrue(accountMenu(app).waitForExistence(timeout: 20))
+        accountMenu(app).tap()
+        let modify = app.buttons["modifyDomains"].exists ? app.buttons["modifyDomains"] : app.buttons["Modify Hearth Domains"]
+        XCTAssertTrue(modify.waitForExistence(timeout: 5))
+        modify.tap()
+        let label = "\(user2.split(separator: "@")[0])@\(domain2)"
+        let detach = app.buttons["detach-\(label)"]
+        XCTAssertTrue(detach.waitForExistence(timeout: 10), describe(app))
+        shot("60-modify-two-live")
+        detach.tap()
+        let confirm = app.buttons["confirmDetach"].exists ? app.buttons["confirmDetach"].firstMatch : app.buttons.matching(NSPredicate(format: "label == 'Detach'")).element(boundBy: app.buttons.matching(NSPredicate(format: "label == 'Detach'")).count - 1)
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        sleep(3)
+        XCTAssertFalse(app.buttons["detach-\(label)"].exists, describe(app))
+        app.buttons["modifyDone"].tap()
+        XCTAssertFalse(accountMenu(app).label.contains(domain2))
+        shot("61-after-live-detach")
     }
 }

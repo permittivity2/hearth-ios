@@ -22,6 +22,7 @@ struct HearthApp: App {
             switch phase {
             case .background:
                 model.lock.wentToBackground()
+                model.wentToBackground()
                 model.scheduleBackgroundCheck()
             case .active:
                 model.lock.cameBack()
@@ -56,12 +57,38 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         [.banner, .sound]
     }
+    /// A tap on a new-mail notification: its account on screen, its message open (`AppModel.open`).
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        guard let route = MailNotificationRoute(userInfo: response.notification.request.content.userInfo) else { return }
+        await MainActor.run { NotificationRouter.shared.pending = route }
+    }
+}
+
+/// Holds a notification's tap until the accounts are read (a tap can start the app).
+@MainActor
+@Observable
+final class NotificationRouter {
+    static let shared = NotificationRouter()
+    var pending: MailNotificationRoute?
 }
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
+    private var router = NotificationRouter.shared
 
     var body: some View {
+        content
+            .onChange(of: router.pending, initial: true) { _, _ in route() }
+            .onChange(of: model.phase) { _, _ in route() }
+    }
+
+    private func route() {
+        guard model.phase == .signedIn, let r = router.pending else { return }
+        router.pending = nil
+        model.open(r)
+    }
+
+    private var content: some View {
         ZStack {
             Theme.background.ignoresSafeArea()
             switch model.phase {
@@ -71,6 +98,7 @@ struct RootView: View {
                 OnboardingView()
             case .signedIn:
                 MainView()
+                    .id(model.active?.id ?? "")
                     .overlay {
                         if model.lock.locked { LockView().transition(.opacity) }
                     }
