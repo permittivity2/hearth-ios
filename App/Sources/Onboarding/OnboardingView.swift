@@ -49,6 +49,22 @@ struct OnboardingView: View {
                 }
                 .card()
 
+                DisclosureGroup("Sign-in sheet: \(model.signInMode == .private ? String(localized: "private") : String(localized: "shared with Safari"))") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Picker("Sign-in sheet", selection: Binding(get: { model.signInMode }, set: { model.signInMode = $0 })) {
+                            Text("Private").tag(SignInMode.private)
+                            Text("Shared with Safari").tag(SignInMode.safari)
+                        }
+                        .pickerStyle(.segmented)
+                        .accessibilityIdentifier("onboardingSignInMode")
+                        SignInModeFooter(mode: model.signInMode).font(.footnote).foregroundStyle(Theme.secondaryText)
+                    }
+                    .padding(.top, 8)
+                }
+                .font(.subheadline)
+                .tint(Theme.tint)
+                .accessibilityIdentifier("signInOptions")
+
                 if let error = model.signInError { ErrorLine(message: error) }
 
                 Button {

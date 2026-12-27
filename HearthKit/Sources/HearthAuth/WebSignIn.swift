@@ -45,3 +45,19 @@ public final class WebSignIn: NSObject, ASWebAuthenticationPresentationContextPr
     }
 }
 #endif
+
+/// How the sign-in sheet opens (`ASWebAuthenticationSession.prefersEphemeralWebBrowserSession`):
+/// - `private` (the default): a sheet of its own. iOS asks nothing first ("<App> Wants to Use <login> to Sign In" is
+///   not shown), and nothing of Safari's is shared -- so the suite's "trust this browser" for the second factor does
+///   not carry over from Safari, and the password is asked at every sign-in (the app itself stays signed in for months
+///   by its refresh token, so that is once per install).
+/// - `safari`: the sheet shares Safari's cookies (a browser the suite trusts skips the second factor; a live session
+///   at the login skips the password), after iOS's own alert asking whether the app may use the login's address.
+public enum SignInMode: String, Sendable, CaseIterable, Identifiable {
+    case `private`, safari
+    public var id: String { rawValue }
+    public static let key = "signInMode"
+    public static let `default`: SignInMode = .private
+    public init(stored: String?) { self = stored.flatMap(SignInMode.init(rawValue:)) ?? .default }
+    public var ephemeral: Bool { self == .private }
+}
