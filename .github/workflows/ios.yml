@@ -1,0 +1,31 @@
+name: iOS
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    # Best effort: a hosted runner's Xcode may lag the one the project is made with (Xcode 27 on macmini001).
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+          xcodebuild -version
+      - name: Unit tests (HearthKit, on the macOS host)
+        working-directory: HearthKit
+        run: swift test
+      - name: Regenerate the project with XcodeGen (so an older Xcode reads it)
+        run: |
+          curl -sSL -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          unzip -q /tmp/xcodegen.zip -d /tmp
+          /tmp/xcodegen/bin/xcodegen generate
+      - name: Build and the offline UI test on a Simulator
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
+          echo "simulator $udid"
+          xcodebuild -project Hearth.xcodeproj -scheme Hearth -destination "id=$udid" -derivedDataPath build \
+            test -only-testing:HearthKitTests -only-testing:HearthUITests/HearthUITests/test00_onboardingAndConnectLink

@@ -1,0 +1,139 @@
+# Hearth for iOS
+
+Mail, drive and notes of a [Hearth](https://github.com/permittivity2/hearth) suite on an iPhone or an iPad, through
+the suite's API: one sign-in on the suite's own login page, then your mail (folders, read, reply, forward, move,
+flag, trash, search across folders, drafts, attachments in and out, an outbox that sends when the network is back),
+your drive (folders by id, open in Quick Look, save to the Files app, upload from Photos or Files -- big files in
+parts -- new folder, rename, trash, a share link) and your notes (search, read as Markdown, edit, new); each list
+kept on the device so it opens at once; a best-effort check for new mail with a local notification; a Face ID /
+passcode lock; a place kept for chat the day a suite grows it. Native Swift 6 and SwiftUI, iOS 17 or newer, in the
+suite's dark skin. Apache-2.0.
+
+The stock build is Silver Linings' (`com.silverliningsllc.hearth`); nothing else in the code names a suite -- a fork
+sets its own name, colour, default suite and bundle id in one file (below). It is published as source only: no
+App Store build, no IPA.
+
+## How it works
+- **The suite is named by its base domain**: `api.<bd>` is the API, `login.<bd>` the OAuth 2.1 authorization
+  server, `account.<bd>` the account page. The app learns the rest from the suite's `.well-known` documents
+  (RFC 9728, then RFC 8414).
+- **Sign-in is OAuth 2.1 with PKCE in `ASWebAuthenticationSession`** (RFC 8252): the app registers itself with each
+  suite once (RFC 7591, a public client, redirect `<bundle id>:/oauth2redirect`), opens `login.<bd>` in the system's
+  web sheet (after iOS's own "Hearth Wants to Use login.<bd> to Sign In"), the person signs in there -- the second
+  factor, the trusted browsers and the consent page "Allow Hearth?" are the login's -- and the app trades the code
+  for tokens. The password never passes through the app. The sheet shares Safari's cookies, so a browser the suite
+  trusts stays trusted. Tokens live in the **Keychain** (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`) and
+  refresh themselves, one refresh at a time (the suite rotates the refresh token; the app follows; a refused
+  refresh signs the app out with a sentence). Sign out revokes both tokens at the suite (RFC 7009).
+- **The connect link** `https://account.<bd>/app/connect?u=<email>` and `hearth://connect?bd=<bd>&u=<email>` fill
+  the suite and the address; the address goes to the login as `login_hint`. The QR scanner (VisionKit) reads the
+  same link. Typing the base domain works too. See `docs/connect-link.md`.
+- **The ability index** `GET /api/v1` is fetched at sign-in and kept: the tabs follow what the suite lists (Chat
+  appears when a `chat` family does), the attach button shows when `mail-send` lists `file`, uploads over 64 MB go
+  in parts when `drive-upload-start|part|finish` are listed, drafts when `mail-drafts` is. Every error on screen is
+  the API's own sentence.
+- **On the device**: SwiftData keeps each list's last answer (folders, a folder's newest headers, a message once
+  read, the notes and a note's body, every drive folder visited) and the outbox; every list says how old its copy is.
+  `docs/offline-and-background.md`.
+- **No dependencies.** The OAuth client is ~300 lines of our own (`HearthKit/Sources/HearthAuth`), not AppAuth:
+  `ASWebAuthenticationSession` does the browser half, and the rest is three HTTP calls. No analytics, no crash
+  reporting, no tracking.
+
+More in `docs/architecture.md`.
+
+## Building and running in the Simulator
+Requirements: a Mac with Xcode 26 or newer (made with Xcode 27.3) and an iOS Simulator runtime.
+
+```sh
+open Hearth.xcodeproj                    # then Run on an iPhone or iPad simulator
+# or from a terminal:
+xcodebuild -project Hearth.xcodeproj -scheme Hearth \
+  -destination 'platform=iOS Simulator,name=iPhone 18 Pro' -derivedDataPath build build
+xcrun simctl install booted build/Build/Products/Debug-iphonesimulator/Hearth.app
+xcrun simctl launch booted com.silverliningsllc.hearth
+xcrun simctl openurl booted 'hearth://connect?bd=example.org&u=you%40example.org'   # the connect link
+```
+
+`project.yml` is the source of the project (XcodeGen 2.49, MIT: `xcodegen generate`); the generated
+`Hearth.xcodeproj` is committed so Xcode opens the repository without it.
+
+**Tests.** `cd HearthKit && swift test` runs the core's unit tests on the Mac itself (Swift Testing: the client
+against a `URLProtocol` stub, the sign-in's discovery, registration, exchange and refresh, PKCE against RFC 7636's
+own example, the Keychain wrapper's in-memory twin, the SwiftData copy and the outbox). The scheme's test action runs
+them again on the Simulator with the UI tests (XCUITest). The UI tests that need a live suite run only when told
+which, with the password in a file that only the test reads:
+
+```sh
+HEARTH_DOMAIN=example.org HEARTH_USER=you@example.org HEARTH_PASS_FILE=$HOME/.hearth-test.pass \
+HEARTH_SHOTS_DIR=$HOME/shots tools/run-tests.sh 'platform=iOS Simulator,name=iPhone 18 Pro'
+```
+
+They drive the real sign-in (iOS's consent alert in Springboard, the login page and the consent page in the web
+sheet), send a mail to the account itself and read it, search, write and read a note, make a drive folder and open
+an image and a PDF in Quick Look, show the outbox and the copy while offline (`-HearthSimulateOffline`), the
+notification of a new mail and the lock. `tools/run-tests.sh` filters the password out of the output and deletes
+the result bundle. CI (`.github/workflows/ios.yml`) runs the unit tests and the offline UI test on a hosted macOS
+runner.
+
+## Forking
+`Config/Hearth.xcconfig` holds the knobs (`docs/forking.md`):
+
+| key | stock | what |
+|---|---|---|
+| `HEARTH_APP_NAME` | `Hearth` | the name under the icon and on the consent pages |
+| `HEARTH_BUNDLE_ID` | `com.silverliningsllc.hearth` | the bundle id and the OAuth redirect scheme -- change it |
+| `HEARTH_DEFAULT_BASE_DOMAIN` | empty | the suite offered first on the onboarding screen |
+| `HEARTH_ACCENT` | `#4a5d6e` | the accent colour |
+| `HEARTH_SOURCE_URL` | this repository | where About points, and the `client_uri` the app registers |
+
+## What is proven, and what is not
+Proven on macmini001's Simulators (iPhone 18 Pro and iPad Pro 11-inch, iOS 27.3) against a live suite
+(mailmasker.dev, hearthd 0.111.1): the registration, the **real sign-in** through iOS's consent alert, the login page
+and the suite's consent page, the callback, the lists, sending and reading mail, notes, drive folders, Quick Look of
+an image and a PDF, the offline copy and the outbox sending after it, the local notification of a new mail (raised
+by the foreground check), the lock's system prompt.
+
+Not provable without an iPhone, and so **not proven**: Face ID itself (the Simulator asks for the passcode), the
+**background refresh** (`BGAppRefreshTask` runs when iOS decides; the Simulator does not schedule it on its own),
+the Keychain after a reboot and before the first unlock, the camera (the QR scanner is coded with VisionKit's
+`DataScannerViewController` but the Simulator has no camera: the connect link is opened with `simctl openurl`
+instead), Photos and Files pickers with real libraries, an upload of more than 64 MB on a phone network, push.
+
+## Decisions
+Made where the plan left it open (`tracker/open/2026-12-19_feature_apple-app/plan.md` in the Hearth project):
+
+- **A hand-rolled OAuth client, not AppAuth-iOS**: fewer moving parts; `ASWebAuthenticationSession` already does the
+  RFC 8252 browser half; the rest is tested against a stub.
+- **The sheet shares Safari's cookies** (`prefersEphemeralWebBrowserSession = false`): the suite's "trusted
+  browser" for the second factor keeps working; `-HearthEphemeralSignIn` switches to a private sheet.
+- **Modules**: `HearthKit` is a local Swift package with three libraries -- `HearthAPI`, `HearthAuth`, `HearthCache` --
+  holding everything testable. The plan's `HearthUI`, `HearthMail`, `HearthDrive`, `HearthNotes` and `HearthChat`
+  are folders of the app target (`App/Sources/Common|Mail|Drive|Notes|Chat`), not packages: views need no public
+  API between them, and splitting them later is mechanical.
+- **The copy is JSON per list** (one SwiftData model `CachedList` keyed by list, plus `OutboxMessage`), not a model
+  per API type: the API's answers are the schema, so a new field needs no migration.
+- **XcodeGen with the generated project committed.**
+- **Notifications are opt-in** (Settings, "Notify me of new mail"), so the system's permission alert comes when the
+  person asks for it, not at the first launch.
+- **The iPhone's mail is a stack** (INBOX first, the folders in a menu); the iPad's is a three-column split view.
+  On iOS 18+ the iPad's tab bar becomes a sidebar.
+- **The lock** is `LocalAuthentication`'s `deviceOwnerAuthentication` (Face ID / Touch ID with the passcode as the
+  fallback), on by default, asked at a cold start and after five minutes away; a device with no passcode cannot lock.
+- **A forward** carries the text, not the original's attachments (save them and attach them). A draft holds text
+  only (the API's rule).
+- Strings are SwiftUI's localizable literals and `String(localized:)`, with `Localizable.xcstrings` (English) as
+  the catalogue.
+
+## Layout
+```
+App/Sources/          the app: AppModel (state, sign-in, outbox, poll, lock), onboarding + QR, mail, drive, notes,
+                      chat stub, settings, the skin (Common/)
+HearthKit/            Swift package: HearthAPI (client, models, index, multipart, chunked uploads),
+                      HearthAuth (discovery, registration, PKCE, token endpoint, Keychain, session, connect link,
+                      the web sheet), HearthCache (SwiftData copy, outbox, the poll's logic); Tests/
+UITests/              XCUITest, incl. the real sign-in
+Config/Hearth.xcconfig the brand
+project.yml           XcodeGen
+tools/run-tests.sh    the test run with the password filtered out
+docs/                 architecture, the connect link, forking, offline and background
+```
