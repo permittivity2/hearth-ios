@@ -10,7 +10,7 @@ rb=build/result-$$.xcresult
 set +e
 TEST_RUNNER_HEARTH_DOMAIN=${HEARTH_DOMAIN:-} TEST_RUNNER_HEARTH_USER=${HEARTH_USER:-} \
 TEST_RUNNER_HEARTH_PASS_FILE=${HEARTH_PASS_FILE:-} TEST_RUNNER_HEARTH_SHOTS_DIR=${HEARTH_SHOTS_DIR:-} \
-TEST_RUNNER_HEARTH_STAMP=${HEARTH_STAMP:-} \
+TEST_RUNNER_HEARTH_STAMP=${HEARTH_STAMP:-} TEST_RUNNER_HEARTH_SIGNIN_MODE=${HEARTH_SIGNIN_MODE:-} \
 xcodebuild -project Hearth.xcodeproj -scheme Hearth -destination "$dest" -derivedDataPath build \
   -resultBundlePath "$rb" test "$@" 2>&1 | perl -pe 'BEGIN{ if ($ENV{HEARTH_PASS_FILE} && open my $f, "<", $ENV{HEARTH_PASS_FILE}) { $p = <$f>; chomp $p } } s/\Q$p\E/********/g if length($p // "")'
 rc=$?

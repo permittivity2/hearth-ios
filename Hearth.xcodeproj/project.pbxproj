@@ -13,6 +13,7 @@
 		2856F533E33435F0460F9926 /* AppConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63150A10E584F749CC682869 /* AppConfig.swift */; };
 		292B74C678DD71B0E177F44E /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C3A9B754250A7BEBA720AC2 /* OnboardingView.swift */; };
 		355601A06398DB73AEDDB03E /* MainView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2904CEAA36DE2D01E444EF7 /* MainView.swift */; };
+		35D316DC958DB81D5C6E8C47 /* SearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24FD356D3142A17F4A2D6B3B /* SearchView.swift */; };
 		4991AA080875960C2EF7C767 /* HearthUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D403D0F42E0D963FF53490CE /* HearthUITests.swift */; };
 		518DD81C0305672DA4623E68 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57ABB77CC3ECEBA93287F515 /* Theme.swift */; };
 		545A81A3D90CCF8B914A7922 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 914EB7B564FE660244F30965 /* AppModel.swift */; };
@@ -29,6 +30,7 @@
 		C8D1C5B3DE735F39E74EA795 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 4D691D6F8B9BE09798119578 /* Assets.xcassets */; };
 		DE210DA5F55A4F706BC4104D /* NotesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7876DB9DB245662DE158B90E /* NotesView.swift */; };
 		F320A3EC76839148901511C6 /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83E0F1639918063126F2E303 /* ChatView.swift */; };
+		F69643F668B3D6F73DCBA497 /* MailStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB375815F1CDBC50B5448DC7 /* MailStore.swift */; };
 		FED60E2DBFAE9647BF24E25B /* MailList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26DC390E52642030E8D32DB0 /* MailList.swift */; };
 /* End PBXBuildFile section */
 
@@ -43,6 +45,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		24FD356D3142A17F4A2D6B3B /* SearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchView.swift; sourceTree = "<group>"; };
 		26DC390E52642030E8D32DB0 /* MailList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailList.swift; sourceTree = "<group>"; };
 		2C68B2CB734F2493522D640E /* Format.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Format.swift; sourceTree = "<group>"; };
 		39202D271748537F74977627 /* MailRoot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailRoot.swift; sourceTree = "<group>"; };
@@ -67,6 +70,7 @@
 		D403D0F42E0D963FF53490CE /* HearthUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HearthUITests.swift; sourceTree = "<group>"; };
 		EAAF04C260FE4567B0F8AE9D /* MessageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageView.swift; sourceTree = "<group>"; };
 		F67A50026AF720215B5139DA /* ComposeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposeView.swift; sourceTree = "<group>"; };
+		FB375815F1CDBC50B5448DC7 /* MailStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailStore.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -100,6 +104,14 @@
 			path = Resources;
 			sourceTree = "<group>";
 		};
+		24AFFBB83546E03009280535 /* Search */ = {
+			isa = PBXGroup;
+			children = (
+				24FD356D3142A17F4A2D6B3B /* SearchView.swift */,
+			);
+			path = Search;
+			sourceTree = "<group>";
+		};
 		2C706C1AE1689716C72D5A82 = {
 			isa = PBXGroup;
 			children = (
@@ -125,6 +137,7 @@
 				F67A50026AF720215B5139DA /* ComposeView.swift */,
 				26DC390E52642030E8D32DB0 /* MailList.swift */,
 				39202D271748537F74977627 /* MailRoot.swift */,
+				FB375815F1CDBC50B5448DC7 /* MailStore.swift */,
 				EAAF04C260FE4567B0F8AE9D /* MessageView.swift */,
 			);
 			path = Mail;
@@ -159,6 +172,7 @@
 				4B54A96819EDB8FAB58A2A9B /* Mail */,
 				C7C291C8D913382B2C8FC27C /* Notes */,
 				D8FD7E3F75C6C5DCF9C19D0C /* Onboarding */,
+				24AFFBB83546E03009280535 /* Search */,
 			);
 			path = Sources;
 			sourceTree = "<group>";
@@ -346,11 +360,13 @@
 				874101BB30D4CB3DDDDFF819 /* LockView.swift in Sources */,
 				FED60E2DBFAE9647BF24E25B /* MailList.swift in Sources */,
 				58D0B028ED486ABB62427167 /* MailRoot.swift in Sources */,
+				F69643F668B3D6F73DCBA497 /* MailStore.swift in Sources */,
 				355601A06398DB73AEDDB03E /* MainView.swift in Sources */,
 				BC5F64B5DDA1ACC0D6C5A670 /* MessageView.swift in Sources */,
 				DE210DA5F55A4F706BC4104D /* NotesView.swift in Sources */,
 				292B74C678DD71B0E177F44E /* OnboardingView.swift in Sources */,
 				5F4F62940B29E832F7A1514F /* QRScanner.swift in Sources */,
+				35D316DC958DB81D5C6E8C47 /* SearchView.swift in Sources */,
 				597068DD9C1EA52A5AB6856F /* SettingsView.swift in Sources */,
 				518DD81C0305672DA4623E68 /* Theme.swift in Sources */,
 			);

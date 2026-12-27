@@ -6,7 +6,7 @@ Everything that names a brand or a suite is in `Config/Hearth.xcconfig`:
 - `HEARTH_BUNDLE_ID` -- the bundle id. **Change it**: it is also the OAuth redirect scheme
   (`<bundle id>:/oauth2redirect`, lower-cased) the app registers with every suite, and the Keychain service.
 - `HEARTH_DEFAULT_BASE_DOMAIN` -- the suite filled in on the onboarding screen (empty: the person types one).
-- `HEARTH_ACCENT` -- `#rrggbb`; the tint used on the dark ground is the accent lifted towards white.
+- `HEARTH_ACCENT` -- `#rrggbb`; the tint used on the dark ground is the accent lifted towards white, on the light ground a little deeper.
 - `HEARTH_SOURCE_URL` -- About's link and the registered `client_uri` (write `https:/$()/...`: `//` starts a
   comment in an xcconfig).
 

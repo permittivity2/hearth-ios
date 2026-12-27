@@ -1,13 +1,16 @@
 # Hearth for iOS
 
 Mail, drive and notes of a [Hearth](https://github.com/permittivity2/hearth) suite on an iPhone or an iPad, through
-the suite's API: one sign-in on the suite's own login page, then your mail (folders, read, reply, forward, move,
-flag, trash, search across folders, drafts, attachments in and out, an outbox that sends when the network is back),
-your drive (folders by id, open in Quick Look, save to the Files app, upload from Photos or Files -- big files in
-parts -- new folder, rename, trash, a share link) and your notes (search, read as Markdown, edit, new); each list
+the suite's API: one sign-in on the suite's own login page, then your mail (folders with their unread counts, a dot
+and bold for unread, read, reply, forward, move, archive, flag, trash, select several to mark read or unread, archive
+or delete, swipe right to archive after "Archive?", search across folders, drafts, attachments in and out, an outbox
+that sends when the network is back), your drive (folders by id, open in Quick Look, save to the Files app, upload
+from Photos or Files -- big files in parts -- new folder, rename, trash, a share link or the file itself through
+iOS's share sheet), your notes (search, read as Markdown, edit, new, share the text) and a Search tab over everything
+the suite searches (mail, notes, files, calendar, contacts); each list
 kept on the device so it opens at once; a best-effort check for new mail with a local notification; a Face ID /
 passcode lock; a place kept for chat the day a suite grows it. Native Swift 6 and SwiftUI, iOS 17 or newer, in the
-suite's dark skin. Apache-2.0.
+suite's skin -- light, dark, or as the system is (Settings, Appearance; System by default). Apache-2.0.
 
 The stock build is Silver Linings' (`com.silverliningsllc.hearth`); nothing else in the code names a suite -- a fork
 sets its own name, colour, default suite and bundle id in one file (below). It is published as source only: no
@@ -19,10 +22,13 @@ App Store build, no IPA.
   (RFC 9728, then RFC 8414).
 - **Sign-in is OAuth 2.1 with PKCE in `ASWebAuthenticationSession`** (RFC 8252): the app registers itself with each
   suite once (RFC 7591, a public client, redirect `<bundle id>:/oauth2redirect`), opens `login.<bd>` in the system's
-  web sheet (after iOS's own "Hearth Wants to Use login.<bd> to Sign In"), the person signs in there -- the second
-  factor, the trusted browsers and the consent page "Allow Hearth?" are the login's -- and the app trades the code
-  for tokens. The password never passes through the app. The sheet shares Safari's cookies, so a browser the suite
-  trusts stays trusted. Tokens live in the **Keychain** (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`) and
+  web sheet, the person signs in there -- the second factor, the trusted browsers and the consent page "Allow
+  Hearth?" are the login's -- and the app trades the code for tokens. The password never passes through the app.
+  **The sheet is private by default** (`prefersEphemeralWebBrowserSession = true`): iOS shows no "Hearth Wants to
+  Use login.<bd> to Sign In" alert first, and nothing of Safari's is shared, so the password (and a second factor)
+  is asked at each sign-in -- once per install, as the refresh token keeps the app signed in. "Shared with Safari"
+  (Settings, or "Sign-in sheet" on the first screen) brings iOS's alert back and with it Safari's cookies: a live
+  session at the login skips the password, a browser the suite trusts skips the second factor. Tokens live in the **Keychain** (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`) and
   refresh themselves, one refresh at a time (the suite rotates the refresh token; the app follows; a refused
   refresh signs the app out with a sentence). Sign out revokes both tokens at the suite (RFC 7009).
 - **The connect link** `https://account.<bd>/app/connect?u=<email>` and `hearth://connect?bd=<bd>&u=<email>` fill
@@ -104,8 +110,21 @@ Made where the plan left it open (`tracker/open/2026-12-19_feature_apple-app/pla
 
 - **A hand-rolled OAuth client, not AppAuth-iOS**: fewer moving parts; `ASWebAuthenticationSession` already does the
   RFC 8252 browser half; the rest is tested against a stub.
-- **The sheet shares Safari's cookies** (`prefersEphemeralWebBrowserSession = false`): the suite's "trusted
-  browser" for the second factor keeps working; `-HearthEphemeralSignIn` switches to a private sheet.
+- **The sign-in sheet is private by default** (0.2.0; 0.1.0 shared Safari's cookies). Proven in the Simulator as a
+  plain account: shared with Safari, iOS's alert came every time (on top of the app, the frontmost window, never
+  behind it), the first sign-in asked the password and the consent page, a second one asked neither (Safari's
+  session at the login); private, no alert, the password asked, the consent page not (the suite remembers the app).
+  The alert confused people and the private sheet asks the password once per install, so private wins; the setting
+  keeps the other for someone whose suite asks a second factor and who keeps Safari trusted. `-HearthSignInMode
+  private|safari` sets it for one launch (the tests).
+- **Mail changes show at once** (`HearthCache/MailState.swift`): read/unread, archive, move and delete change the
+  list, the folder's counts, the tab's badge and the app icon's badge (when notifications are allowed) before the
+  suite answers, one call per message; a refusal puts the message back and says so over the list; a page the suite
+  answers meanwhile is merged with the changes still in flight. Archive is the folder whose role is archive, else
+  `Archive` (mail-move makes it).
+- **A note has no share link in the API** (no notes-share ability; drive-share is the only link the API makes), so a
+  note's share button hands its text to the share sheet. A Share Extension (receiving files from other apps) is not
+  built: it needs an app group and a shared Keychain, so a signing team.
 - **Modules**: `HearthKit` is a local Swift package with three libraries -- `HearthAPI`, `HearthAuth`, `HearthCache` --
   holding everything testable. The plan's `HearthUI`, `HearthMail`, `HearthDrive`, `HearthNotes` and `HearthChat`
   are folders of the app target (`App/Sources/Common|Mail|Drive|Notes|Chat`), not packages: views need no public
@@ -126,11 +145,11 @@ Made where the plan left it open (`tracker/open/2026-12-19_feature_apple-app/pla
 
 ## Layout
 ```
-App/Sources/          the app: AppModel (state, sign-in, outbox, poll, lock), onboarding + QR, mail, drive, notes,
-                      chat stub, settings, the skin (Common/)
+App/Sources/          the app: AppModel (state, sign-in, outbox, poll, lock), onboarding + QR, mail (MailStore: the
+                      changes shown at once), drive, notes, search, chat stub, settings, the skin (Common/)
 HearthKit/            Swift package: HearthAPI (client, models, index, multipart, chunked uploads),
                       HearthAuth (discovery, registration, PKCE, token endpoint, Keychain, session, connect link,
-                      the web sheet), HearthCache (SwiftData copy, outbox, the poll's logic); Tests/
+                      the web sheet), HearthCache (SwiftData copy, outbox, the poll's logic, MailState, Appearance); Tests/
 UITests/              XCUITest, incl. the real sign-in
 Config/Hearth.xcconfig the brand
 project.yml           XcodeGen

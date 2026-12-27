@@ -26,9 +26,11 @@ final class HearthUITests: XCTestCase {
         }
     }
 
-    func launch(reset: Bool = false, lock: Bool = false, offline: Bool = false) -> XCUIApplication {
+    func launch(reset: Bool = false, lock: Bool = false, offline: Bool = false, extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = (reset ? ["-HearthResetState"] : []) + ["-HearthLock", lock ? "on" : "off"] + (offline ? ["-HearthSimulateOffline"] : [])
+        app.launchArguments = (reset ? ["-HearthResetState"] : []) + ["-HearthLock", lock ? "on" : "off"] + (offline ? ["-HearthSimulateOffline"] : []) + extra
+        // `HEARTH_SIGNIN_MODE=private|safari` picks the sign-in sheet for the run (item 10's proof)
+        if let m = env["HEARTH_SIGNIN_MODE"] { app.launchArguments += ["-HearthSignInMode", m] }
         app.launch()
         return app
     }
@@ -72,13 +74,20 @@ final class HearthUITests: XCTestCase {
         let email = app.textFields["emailField"]
         email.tap(); email.typeText(user)
         app.buttons["signInButton"].tap()
+        let mode = env["HEARTH_SIGNIN_MODE"] ?? "default"
 
-        // the system's consent sheet: "<App> Wants to Use <login> to Sign In"
+        // the system's consent alert: "<App> Wants to Use <login> to Sign In" -- shown for a sheet shared with
+        // Safari, never for a private one
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let cont = springboard.buttons["Continue"]
-        if cont.waitForExistence(timeout: 20) {
-            shot("03-system-consent-sheet")
+        if cont.waitForExistence(timeout: mode == "private" ? 8 : 20) {
+            sleep(1)
+            shot("03-system-consent-alert-\(mode)")
+            print("SIGNIN-PROOF mode=\(mode) system-alert=shown alert-hittable=\(cont.isHittable)")
             cont.tap()
+        } else {
+            shot("03-no-system-alert-\(mode)")
+            print("SIGNIN-PROOF mode=\(mode) system-alert=absent")
         }
 
         // the suite's pages in the web sheet: the sign-in page (unless Safari's cookie still has a session), then
@@ -94,7 +103,7 @@ final class HearthUITests: XCTestCase {
                 if !signedIn && pass.exists {
                     _ = host.webViews.buttons["Sign in"].firstMatch.waitForExistence(timeout: 20)
                     sleep(2)
-                    shot("04-login-page")
+                    shot("04-login-page-\(mode)")
                     let emailWeb = host.webViews.textFields.firstMatch
                     if emailWeb.exists, (emailWeb.value as? String ?? "").isEmpty || (emailWeb.value as? String) == "Email" {
                         emailWeb.tap(); sleep(1); emailWeb.typeText(user)
@@ -122,7 +131,8 @@ final class HearthUITests: XCTestCase {
         if !mailList.waitForExistence(timeout: 20) { shot("fail-after-sign-in") }
         XCTAssertTrue(mailList.exists, "not in the lists after sign-in\n\(describe(app))")
         sleep(2)
-        shot("06-home-after-sign-in")
+        shot("06-home-after-sign-in-\(mode)")
+        print("SIGNIN-PROOF mode=\(mode) password-asked=\(signedIn) consent-page=\(allowed)")
     }
 
     // MARK: the lists (signed in by test01)
@@ -335,5 +345,210 @@ final class HearthUITests: XCTestCase {
         shot("19-settings")
         app.swipeUp()
         XCTAssertTrue(app.buttons["signOutButton"].waitForExistence(timeout: 5))
+    }
+
+    // MARK: 0.2.0: read state, archive, select, theme, share, search, the editor
+
+    func row(_ app: XCUIApplication, _ subject: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: "mailRow-\(subject)").firstMatch
+    }
+
+    func isUnread(_ e: XCUIElement) -> Bool { (e.value as? String ?? "").contains("unread") }
+
+    /// The number on the Mail tab's badge (0 when none).
+    func mailBadge(_ app: XCUIApplication) -> Int {
+        let t = app.tabBars.buttons["Mail"].exists ? app.tabBars.buttons["Mail"] : app.buttons["Mail"].firstMatch
+        let v = (t.value as? String) ?? ""
+        return Int(v.filter(\.isNumber)) ?? 0
+    }
+
+    func send(_ app: XCUIApplication, to: String, subject: String) {
+        app.buttons["composeButton"].tap()
+        let toField = app.textFields["toField"]; XCTAssertTrue(toField.waitForExistence(timeout: 10))
+        toField.tap(); toField.typeText(to)
+        let s = app.textFields["subjectField"]; s.tap(); s.typeText(subject)
+        app.buttons["sendButton"].tap()
+        sleep(2)
+    }
+
+    func waitForRows(_ app: XCUIApplication, _ subjects: [String]) {
+        let list = app.descendants(matching: .any)["mailList"]
+        for _ in 0..<15 where !subjects.allSatisfy({ row(app, $0).exists }) { sleep(4); list.swipeDown() }
+        for s in subjects { XCTAssertTrue(row(app, s).waitForExistence(timeout: 5), "\(s) did not arrive\n\(describe(app))") }
+    }
+
+    func backToList(_ app: XCUIApplication) {
+        if UIDevice.current.userInterfaceIdiom == .phone { app.navigationBars.buttons.element(boundBy: 0).tap() }
+    }
+
+    func test10_readStateArchiveAndSelect() throws {
+        guard let user else { throw XCTSkip("no live suite configured") }
+        let app = launch()
+        try requireSignedIn(app)
+        tab(app, "Mail")
+        XCTAssertTrue(app.buttons["composeButton"].waitForExistence(timeout: 20))
+        let a = "Batch A \(stamp)", b = "Batch B \(stamp)", c = "Batch C \(stamp)"
+        for s in [a, b, c] { send(app, to: user, subject: s) }
+        waitForRows(app, [a, b, c])
+        sleep(2)
+        // item 6: the unread dot and bold
+        XCTAssertTrue(isUnread(row(app, a)))
+        shot("30-unread-dots")
+
+        // item 1: open, go back -- read at once, the badge one less, no refresh
+        let before = mailBadge(app)
+        row(app, a).tap()
+        XCTAssertTrue(app.staticTexts["messageSubject"].waitForExistence(timeout: 20))
+        sleep(1)
+        backToList(app)
+        let ra = row(app, a)
+        XCTAssertTrue(ra.waitForExistence(timeout: 5))
+        XCTAssertFalse(isUnread(ra), "still unread after opening")
+        let after = mailBadge(app)
+        print("BADGE before=\(before) after=\(after)")
+        if before > 0 { XCTAssertEqual(after, before - 1) }
+        shot("31-read-after-open-badge-\(before)-to-\(after)")
+
+        // item 4: swipe right asks "Archive?"; only the tap archives (item 2: gone at once)
+        row(app, b).swipeRight()
+        let ask = app.buttons["Archive?"].firstMatch
+        XCTAssertTrue(ask.waitForExistence(timeout: 5), describe(app))
+        shot("32-swipe-right-archive-question")
+        ask.tap()
+        let gone = NSPredicate(format: "exists == false")
+        expectation(for: gone, evaluatedWith: row(app, b))
+        waitForExpectations(timeout: 2)
+        shot("33-archived-gone-at-once")
+
+        // item 3: select several, unread, then archive
+        app.buttons["selectButton"].tap()
+        row(app, a).tap(); row(app, c).tap()
+        shot("34-multi-select")
+        app.buttons["bulkUnread"].tap()
+        sleep(1)
+        XCTAssertTrue(isUnread(row(app, a)) && isUnread(row(app, c)))
+        app.buttons["selectButton"].tap()
+        row(app, a).tap(); row(app, c).tap()
+        app.buttons["bulkRead"].tap()
+        sleep(1)
+        XCTAssertFalse(isUnread(row(app, a)) || isUnread(row(app, c)))
+        app.buttons["selectButton"].tap()
+        row(app, a).tap(); row(app, c).tap()
+        app.buttons["bulkArchive"].tap()
+        expectation(for: gone, evaluatedWith: row(app, a))
+        expectation(for: gone, evaluatedWith: row(app, c))
+        waitForExpectations(timeout: 2)
+        XCTAssertFalse(app.descendants(matching: .any)["mailNotice"].exists, "a change was refused")
+        shot("35-bulk-archived")
+
+        // the Archive folder holds all three; select them and delete (the Trash)
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            app.buttons["folderMenu"].tap()
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Archive'")).firstMatch.tap()
+        } else {
+            app.descendants(matching: .any)["folder-Archive"].firstMatch.tap()
+        }
+        waitForRows(app, [a, b, c])
+        app.buttons["selectButton"].tap()
+        for s in [a, b, c] { row(app, s).tap() }
+        app.buttons["bulkDelete"].tap()
+        expectation(for: gone, evaluatedWith: row(app, b))
+        waitForExpectations(timeout: 2)
+        // and the suite agrees: a refresh does not bring them back
+        sleep(3)
+        app.descendants(matching: .any)["mailList"].swipeDown()
+        sleep(4)
+        for s in [a, b, c] { XCTAssertFalse(row(app, s).exists, "\(s) came back after a refresh") }
+        XCTAssertFalse(app.descendants(matching: .any)["mailNotice"].exists, "a change was refused")
+        shot("36-bulk-deleted-from-archive")
+    }
+
+    func test11_appearance() throws {
+        var app = launch()
+        try requireSignedIn(app)
+        tab(app, "Settings")
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
+        shot("40-settings-appearance-system")
+        app.terminate()
+        for look in ["light", "dark"] {
+            app = launch(extra: ["-HearthAppearance", look])
+            try requireSignedIn(app)
+            tab(app, "Mail")
+            sleep(3)
+            shot("41-mail-\(look)")
+            app.terminate()
+        }
+        app = launch(extra: ["-HearthAppearance", "system"])
+        try requireSignedIn(app)
+    }
+
+    func test12_shareNoteAndDrive() throws {
+        var app = launch()
+        try requireSignedIn(app)
+        tab(app, "Notes")
+        let firstNote = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'note-'")).firstMatch
+        XCTAssertTrue(firstNote.waitForExistence(timeout: 20), describe(app))
+        firstNote.tap()
+        let share = app.buttons["shareNoteButton"]
+        XCTAssertTrue(share.waitForExistence(timeout: 20), describe(app))
+        share.tap()
+        sleep(3)
+        shot("42-note-share-sheet")
+        app.terminate()
+        app = launch()
+        try requireSignedIn(app)
+        tab(app, "Drive")
+        let file = app.staticTexts["ios-test.pdf"]
+        XCTAssertTrue(file.waitForExistence(timeout: 20), describe(app))
+        file.press(forDuration: 1.2)
+        let link = app.buttons["shareLinkButton"]
+        XCTAssertTrue(link.waitForExistence(timeout: 5), describe(app))
+        link.tap()
+        sleep(4)
+        shot("43-drive-share-link-sheet")
+    }
+
+    func test13_searchTab() throws {
+        let app = launch()
+        try requireSignedIn(app)
+        tab(app, "Search")
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10), describe(app))
+        field.tap(); field.typeText("iOS\n")
+        let hit = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'searchHit-'")).firstMatch
+        XCTAssertTrue(hit.waitForExistence(timeout: 30), describe(app))
+        sleep(1)
+        shot("44-search-tab")
+        let note = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'searchHit-iOS note'")).firstMatch
+        if note.exists {
+            note.tap()
+            XCTAssertTrue(app.staticTexts["noteTitle"].waitForExistence(timeout: 20))
+            shot("45-search-opened-note")
+        }
+    }
+
+    func test14_noteEditorAboveKeyboard() throws {
+        let app = launch()
+        try requireSignedIn(app)
+        tab(app, "Notes")
+        let new = app.buttons["newNoteButton"]
+        XCTAssertTrue(new.waitForExistence(timeout: 20))
+        new.tap()
+        let t = app.textFields["noteTitleField"]; XCTAssertTrue(t.waitForExistence(timeout: 10))
+        t.tap(); t.typeText("Keyboard \(stamp)")
+        let b = app.textViews["noteBodyEditor"]; b.tap()
+        b.typeText((1...30).map { "line \($0)" }.joined(separator: "\n") + "\nTHE LAST LINE")
+        sleep(1)
+        shot("46-note-editor-keyboard")
+        let kb = app.keyboards.firstMatch
+        if kb.exists {
+            print("EDITOR body.maxY=\(b.frame.maxY) keyboard.minY=\(kb.frame.minY)")
+            XCTAssertLessThanOrEqual(b.frame.maxY, kb.frame.minY + 1, "the text runs under the keyboard")
+        } else {
+            print("EDITOR no software keyboard shown")
+        }
+        let last = app.staticTexts["THE LAST LINE"]
+        _ = last
+        app.buttons["Cancel"].tap()
     }
 }
