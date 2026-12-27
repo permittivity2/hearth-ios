@@ -5,7 +5,6 @@ import HearthCache
 /// Mail: folders | the folder's headers | the message. A split view on an iPad, a stack on an iPhone.
 struct MailRoot: View {
     @Environment(AppModel.self) private var model
-    @State private var folders: [Mailbox] = []
     @State private var folder: String = "INBOX"
     @State private var selection: MailSelection?
     @State private var compose: ComposeDraft?
@@ -14,6 +13,7 @@ struct MailRoot: View {
     @State private var compactColumn: NavigationSplitViewColumn = .content
 
     @Environment(\.horizontalSizeClass) private var sizeClass
+    private var folders: [Mailbox] { model.mail.folders }
 
     var body: some View {
         Group {
@@ -22,7 +22,7 @@ struct MailRoot: View {
         .sheet(item: $compose) { draft in
             ComposeView(draft: draft)
         }
-        .task(id: model.refreshTick) { await loadFolders() }
+        .task(id: model.refreshTick) { await model.loadFolders() }
     }
 
     /// An iPhone: the folder's list, the folders in a menu, the message pushed.
@@ -34,7 +34,9 @@ struct MailRoot: View {
                     ToolbarItem(placement: .topBarLeading) {
                         Menu {
                             Picker("Folder", selection: $folder) {
-                                ForEach(FolderList.sorted(folders), id: \.name) { Text($0.name).tag($0.name) }
+                                ForEach(FolderList.sorted(folders), id: \.name) { f in
+                                    if let u = f.unseen, u > 0 { Text("\(f.name) (\(u))").tag(f.name) } else { Text(f.name).tag(f.name) }
+                                }
                             }
                         } label: { Image(systemName: "folder") }
                         .accessibilityLabel("Folders")
@@ -67,15 +69,6 @@ struct MailRoot: View {
             }
         }
         .tint(Theme.tint)
-    }
-
-    private func loadFolders() async {
-        if folders.isEmpty, let cached = model.cache.get(Cache.mailboxesKey, as: [Mailbox].self) { folders = cached.value }
-        guard let api = model.api else { return }
-        if let fresh = try? await api.mailboxes() {
-            folders = fresh
-            model.cache.put(Cache.mailboxesKey, fresh)
-        }
     }
 }
 

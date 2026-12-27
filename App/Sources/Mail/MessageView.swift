@@ -74,6 +74,9 @@ struct MessageView: View {
                             Label((m.flags?.flagged ?? false) ? "Unflag" : "Flag", systemImage: "flag")
                         }
                         Button { Task { await markUnread() } } label: { Label("Mark unread", systemImage: "envelope.badge") }
+                        if mailbox != model.mail.archiveFolder {
+                            Button { Task { await archive() } } label: { Label("Archive", systemImage: "archivebox") }
+                        }
                         Button { moving = true } label: { Label("Move", systemImage: "folder") }
                         Button(role: .destructive) { Task { await trash() } } label: { Label("Trash", systemImage: "trash") }
                     } label: { Image(systemName: "ellipsis.circle") }
@@ -94,12 +97,18 @@ struct MessageView: View {
         let key = Cache.messageKey(mailbox, uid)
         if let cached = model.cache.get(key, as: MailMessage.self) { message = cached.value }
         guard let api = model.api else { return }
+        // read at once: the list's dot and the counts move now, the suite's answer confirms it
+        let edit = model.opened(uid: uid, in: mailbox, wasUnread: nil)
         do {
             let m = try await api.mailRead(uid: uid, mailbox: mailbox, markSeen: true)
             message = m
             error = nil
             model.cache.put(key, m)
-        } catch { self.error = userMessage(error) }
+            model.openedConfirmed(edit, ok: true)
+        } catch {
+            self.error = userMessage(error)
+            model.openedConfirmed(edit, ok: false)
+        }
     }
 
     private func open(_ a: MailAttachment) async {
@@ -122,21 +131,24 @@ struct MessageView: View {
         } catch { self.error = userMessage(error) }
     }
 
+    // back to the list at once; the list shows the change already, and puts it back with a sentence if the suite says no
     private func markUnread() async {
-        guard let api = model.api else { return }
-        do { try await api.mailFlag(uid: uid, mailbox: mailbox, seen: false); model.refreshTick += 1; onGone() }
-        catch { self.error = userMessage(error) }
+        onGone()
+        await model.setSeen(false, uids: [uid], in: mailbox)
     }
 
     private func move(to: String) async {
-        guard let api = model.api else { return }
-        do { try await api.mailMove(uid: uid, mailbox: mailbox, to: to); model.refreshTick += 1; onGone() }
-        catch { self.error = userMessage(error) }
+        onGone()
+        await model.move(uids: [uid], from: mailbox, to: to)
+    }
+
+    private func archive() async {
+        onGone()
+        await model.archive(uids: [uid], from: mailbox)
     }
 
     private func trash() async {
-        guard let api = model.api else { return }
-        do { try await api.mailDelete(uid: uid, mailbox: mailbox); model.refreshTick += 1; onGone() }
-        catch { self.error = userMessage(error) }
+        onGone()
+        await model.delete(uids: [uid], from: mailbox)
     }
 }

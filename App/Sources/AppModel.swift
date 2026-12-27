@@ -28,6 +28,18 @@ final class AppModel {
     var lastOutboxError: String?
     /// Bumped when a list should be asked again (an outbox round sent something, the app came back).
     var refreshTick = 0
+    /// The folders, their counts and the headers on screen, with the changes in flight (`MailStore.swift`).
+    var mail = MailState()
+    /// A change the suite refused and the app put back, in words (shown over the mail list).
+    var mailNotice: String?
+    /// Light, dark or as the system is (Settings).
+    var appearance: Appearance = Appearance(stored: UserDefaults.standard.string(forKey: Appearance.key)) {
+        didSet { UserDefaults.standard.set(appearance.rawValue, forKey: Appearance.key) }
+    }
+    /// The sign-in sheet: private (no Safari cookies, no system alert) or shared with Safari (`WebSignIn`).
+    var signInMode: SignInMode = SignInMode(stored: UserDefaults.standard.string(forKey: SignInMode.key)) {
+        didSet { UserDefaults.standard.set(signInMode.rawValue, forKey: SignInMode.key) }
+    }
 
     let cache: Cache
     let sessions: SessionManager
@@ -48,7 +60,19 @@ final class AppModel {
             cache.clearAll()
             UserDefaults.standard.removeObject(forKey: "lockEnabled")
             UserDefaults.standard.removeObject(forKey: "notifyNewMail")
+            UserDefaults.standard.removeObject(forKey: Appearance.key)
+            UserDefaults.standard.removeObject(forKey: SignInMode.key)
         }
+        // `-HearthAppearance light|dark|system` and `-HearthSignInMode private|safari` (the UI tests)
+        let args = ProcessInfo.processInfo.arguments
+        if let i = args.firstIndex(of: "-HearthAppearance"), i + 1 < args.count, let a = Appearance(rawValue: args[i + 1]) {
+            UserDefaults.standard.set(a.rawValue, forKey: Appearance.key)
+        }
+        if let i = args.firstIndex(of: "-HearthSignInMode"), i + 1 < args.count, let m = SignInMode(rawValue: args[i + 1]) {
+            UserDefaults.standard.set(m.rawValue, forKey: SignInMode.key)
+        }
+        appearance = Appearance(stored: UserDefaults.standard.string(forKey: Appearance.key))
+        signInMode = SignInMode(stored: UserDefaults.standard.string(forKey: SignInMode.key))
         sessions = SessionManager(store: sessionStore, endpoints: endpoints)
         monitor.pathUpdateHandler = { [weak self] path in
             Task { @MainActor in
@@ -118,7 +142,7 @@ final class AppModel {
             }
             let hint = email.flatMap { ConnectLink.looksLikeEmail($0) ? $0 : nil }
             let request = AuthorizationRequest(oauth: found.oauth, suite: suite, clientId: clientId, redirectUri: redirect, loginHint: hint)
-            let web = WebSignIn(ephemeral: ProcessInfo.processInfo.arguments.contains("-HearthEphemeralSignIn"))
+            let web = WebSignIn(ephemeral: signInMode == .private)
             webSignIn = web
             guard let callback = try await web.run(request) else { return }
             switch request.parse(callback: callback) {
@@ -155,6 +179,9 @@ final class AppModel {
     private func clearLocal() {
         cache.clearAll()
         api = nil
+        mail = MailState()
+        mailNotice = nil
+        Task { await updateBadge() }
         index = .empty
         account = nil
         outboxCount = 0

@@ -3,7 +3,9 @@ import HearthAPI
 import HearthCache
 
 /// The headers of one folder, newest first: the device's copy at once, then the suite's answer; older pages on
-/// demand; search across folders (the suite's `search`, else the folder's own); swipe to trash, flag, mark read.
+/// demand; search across folders (the suite's `search`, else the folder's own). Swipe right asks "Archive?"; swipe
+/// left trashes, marks read or unread, flags. Select (or a long press, Select) picks several: read, unread, archive,
+/// delete. Every change shows at once (`MailStore.swift`).
 struct MailList: View {
     @Environment(AppModel.self) private var model
     let mailbox: String
@@ -11,8 +13,6 @@ struct MailList: View {
     @Binding var selection: MailSelection?
     @Binding var compose: ComposeDraft?
 
-    @State private var items: [MailHeader] = []
-    @State private var next: Int64?
     @State private var updated: Date?
     @State private var error: String?
     @State private var loading = false
@@ -20,35 +20,57 @@ struct MailList: View {
     @State private var results: [SearchResult]?
     @State private var searchNote: String?
     @State private var showOutbox = false
+    @State private var editing = false
+    @State private var picked = Set<Int64>()
 
     struct SearchResult: Identifiable, Hashable {
         let mailbox: String; let uid: Int64; let title: String; let snippet: String?; let when: String?
         var id: String { "\(mailbox)/\(uid)" }
     }
 
+    private var items: [MailHeader] { model.mail.items(mailbox) }
+    private var next: Int64? { model.mail.pages[mailbox]?.next }
     private var isDrafts: Bool { folders.first { $0.name == mailbox }?.role == "drafts" || mailbox == "Drafts" }
 
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
         Group {
-            // an iPhone pushes on tap (the rows are buttons); an iPad's split view selects
-            if sizeClass == .compact { List { rows } } else { List(selection: $selection) { rows } }
+            if editing {
+                List(selection: $picked) { rows }.environment(\.editMode, .constant(.active))
+            } else if sizeClass == .compact {
+                // an iPhone pushes on tap (the rows are buttons); an iPad's split view selects
+                List { rows }
+            } else {
+                List(selection: $selection) { rows }
+            }
         }
         .hearthList()
         .accessibilityIdentifier("mailList")
-        .navigationTitle(mailbox)
+        .navigationTitle(editing ? String(localized: "\(picked.count) selected") : mailbox)
         .searchable(text: $query, prompt: "Search mail")
         .onSubmit(of: .search) { Task { await search() } }
         .onChange(of: query) { _, q in if q.isEmpty { results = nil; searchNote = nil } }
         .refreshable { await load() }
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button { compose = ComposeDraft() } label: { Image(systemName: "square.and.pencil") }
-                    .accessibilityLabel("Write a message")
-                    .accessibilityIdentifier("composeButton")
+            ToolbarItemGroup(placement: .primaryAction) {
+                if editing {
+                    Button(picked.count == items.count && !items.isEmpty ? "Select none" : "Select all") {
+                        picked = picked.count == items.count ? [] : Set(items.map(\.uid))
+                    }
+                    .accessibilityIdentifier("selectAllButton")
+                    Button("Done") { stopEditing() }.bold().accessibilityIdentifier("doneSelectingButton")
+                } else {
+                    if results == nil && !items.isEmpty {
+                        Button("Select") { editing = true; picked = [] }.accessibilityIdentifier("selectButton")
+                    }
+                    Button { compose = ComposeDraft() } label: { Image(systemName: "square.and.pencil") }
+                        .accessibilityLabel("Write a message")
+                        .accessibilityIdentifier("composeButton")
+                }
             }
         }
+        .safeAreaInset(edge: .bottom) { if editing { actionBar } }
         .overlay { if loading && items.isEmpty { ProgressView() } }
         .task(id: model.refreshTick) { await load() }
         .onChange(of: selection) { _, sel in
@@ -61,22 +83,61 @@ struct MailList: View {
         .sheet(isPresented: $showOutbox) { OutboxView() }
     }
 
+    /// The selection's actions, over the tab bar.
+    private var actionBar: some View {
+        HStack {
+            bulk("Read", "envelope.open", id: "bulkRead") { await model.setSeen(true, uids: $0, in: mailbox) }
+            bulk("Unread", "envelope.badge", id: "bulkUnread") { await model.setSeen(false, uids: $0, in: mailbox) }
+            if !isArchive { bulk("Archive", "archivebox", id: "bulkArchive") { await model.archive(uids: $0, from: mailbox) } }
+            bulk("Delete", "trash", id: "bulkDelete", role: .destructive) { await model.delete(uids: $0, from: mailbox) }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.bar)
+    }
+
+    private func bulk(_ title: LocalizedStringKey, _ icon: String, id: String, role: ButtonRole? = nil, _ run: @escaping ([Int64]) async -> Void) -> some View {
+        Button(role: role) {
+            let uids = items.map(\.uid).filter { picked.contains($0) }
+            stopEditing()
+            Task { await run(uids) }
+        } label: {
+            VStack(spacing: 3) { Image(systemName: icon).font(.title3); Text(title).font(.caption) }.frame(maxWidth: .infinity)
+        }
+        .disabled(picked.isEmpty)
+        .accessibilityIdentifier(id)
+    }
+
+    private var isArchive: Bool { mailbox == model.mail.archiveFolder }
+
+    private func stopEditing() { editing = false; picked = [] }
+
     @ViewBuilder private var rows: some View {
-            if model.outboxCount > 0 {
+            if model.outboxCount > 0 && !editing {
                 Button { showOutbox = true } label: {
                     Label("\(model.outboxCount) waiting in the outbox", systemImage: "tray.and.arrow.up")
                 }
                 .hearthRow()
                 .accessibilityIdentifier("outboxBanner")
             }
-            if updated != nil || error != nil {
+            if let notice = model.mailNotice {
+                HStack(alignment: .top) {
+                    ErrorLine(message: notice)
+                    Spacer()
+                    Button { model.mailNotice = nil } label: { Image(systemName: "xmark.circle.fill") }
+                        .buttonStyle(.borderless).foregroundStyle(Theme.secondaryText).accessibilityLabel("Dismiss")
+                }
+                .listRowBackground(Color.clear)
+                .accessibilityIdentifier("mailNotice")
+            }
+            if (updated != nil || error != nil) && !editing {
                 VStack(alignment: .leading, spacing: 4) {
                     CacheAgeLine(updated: updated, offline: error != nil)
                     if let error { ErrorLine(message: error) }
                 }
                 .listRowBackground(Color.clear)
             }
-            if let results {
+            if let results, !editing {
                 if let searchNote { Text(searchNote).font(.footnote).foregroundStyle(Theme.secondaryText).listRowBackground(Color.clear) }
                 if results.isEmpty { EmptyState(systemImage: "magnifyingglass", text: "Nothing found").listRowBackground(Color.clear) }
                 ForEach(results) { r in
@@ -98,42 +159,65 @@ struct MailList: View {
                     EmptyState(systemImage: "envelope", text: "Nothing in \(mailbox)").listRowBackground(Color.clear)
                 }
                 ForEach(items) { h in
-                    Button { selection = MailSelection(mailbox: mailbox, uid: h.uid) } label: { MailRow(header: h).contentShape(Rectangle()) }
-                        .foregroundStyle(.primary)
-                        .tag(MailSelection(mailbox: mailbox, uid: h.uid))
-                        .hearthRow()
-                        .swipeActions(edge: .trailing) {
-                            Button(role: .destructive) { Task { await trash(h) } } label: { Label("Trash", systemImage: "trash") }
-                        }
-                        .swipeActions(edge: .leading) {
-                            Button { Task { await toggleSeen(h) } } label: {
-                                Label(h.isSeen ? "Unread" : "Read", systemImage: h.isSeen ? "envelope.badge" : "envelope.open")
-                            }.tint(Theme.accent)
-                            Button { Task { await toggleFlag(h) } } label: { Label("Flag", systemImage: "flag") }.tint(.orange)
-                        }
-                        .contextMenu {
-                            if isDrafts {
-                                Button("Edit draft", systemImage: "square.and.pencil") { Task { await openDraft(h) } }
-                            }
-                        }
+                    if editing {
+                        MailRow(header: h).tag(h.uid).hearthRow()
+                    } else {
+                        row(h)
+                    }
                 }
-                if next != nil {
+                if next != nil && !editing {
                     Button("Older messages") { Task { await loadOlder() } }.hearthRow()
                 }
             }
     }
 
+    private func row(_ h: MailHeader) -> some View {
+        Button { selection = MailSelection(mailbox: mailbox, uid: h.uid) } label: { MailRow(header: h).contentShape(Rectangle()) }
+            .foregroundStyle(.primary)
+            .tag(MailSelection(mailbox: mailbox, uid: h.uid))
+            .hearthRow()
+            .swipeActions(edge: .trailing) {
+                Button(role: .destructive) { Task { await model.delete(uids: [h.uid], from: mailbox) } } label: { Label("Trash", systemImage: "trash") }
+                Button { Task { await model.setSeen(!h.isSeen, uids: [h.uid], in: mailbox) } } label: {
+                    Label(h.isSeen ? "Unread" : "Read", systemImage: h.isSeen ? "envelope.badge" : "envelope.open")
+                }.tint(Theme.accent)
+                Button { Task { await toggleFlag(h) } } label: { Label("Flag", systemImage: "flag") }.tint(.orange)
+            }
+            // swipe right: the revealed button asks, and only a tap on it archives (a full swipe does nothing)
+            .swipeActions(edge: .leading, allowsFullSwipe: false) {
+                if !isArchive {
+                    Button { Task { await model.archive(uids: [h.uid], from: mailbox) } } label: {
+                        Label("Archive?", systemImage: "archivebox")
+                    }
+                    .tint(.green)
+                    .accessibilityIdentifier("archiveConfirm")
+                }
+            }
+            .contextMenu {
+                Button("Select", systemImage: "checkmark.circle") { editing = true; picked = [h.uid] }
+                if isDrafts {
+                    Button("Edit draft", systemImage: "square.and.pencil") { Task { await openDraft(h) } }
+                }
+                Button(h.isSeen ? "Mark unread" : "Mark read", systemImage: h.isSeen ? "envelope.badge" : "envelope.open") {
+                    Task { await model.setSeen(!h.isSeen, uids: [h.uid], in: mailbox) }
+                }
+                if !isArchive {
+                    Button("Archive", systemImage: "archivebox") { Task { await model.archive(uids: [h.uid], from: mailbox) } }
+                }
+                Button("Delete", systemImage: "trash", role: .destructive) { Task { await model.delete(uids: [h.uid], from: mailbox) } }
+            }
+    }
+
     private func load() async {
-        if items.isEmpty, let cached = model.cache.get(Cache.mailKey(mailbox), as: MailPage.self) {
-            items = cached.value.items; next = cached.value.next; updated = cached.updated
-        }
+        if let at = model.cachedPage(mailbox), updated == nil { updated = at }
         guard let api = model.api else { return }
         loading = true
         defer { loading = false }
+        let asked = Date()
         do {
             let page = isDrafts && model.index.hasDrafts ? try await api.drafts() : try await api.mailList(mailbox: mailbox)
-            items = page.items; next = page.next; updated = Date(); error = nil
-            model.cache.put(Cache.mailKey(mailbox), page)
+            model.keep(page: page, for: mailbox, askedAt: asked)
+            updated = Date(); error = nil
         } catch {
             self.error = userMessage(error)
         }
@@ -144,7 +228,7 @@ struct MailList: View {
         guard let api = model.api, let before = next else { return }
         do {
             let page = try await api.mailList(mailbox: mailbox, before: before)
-            items += page.items; next = page.next
+            model.appendOlder(page, for: mailbox)
         } catch { self.error = userMessage(error) }
     }
 
@@ -173,32 +257,14 @@ struct MailList: View {
         } catch { self.error = userMessage(error) }
     }
 
-    private func trash(_ h: MailHeader) async {
-        guard let api = model.api else { return }
-        do {
-            try await api.mailDelete(uid: h.uid, mailbox: mailbox)
-            items.removeAll { $0.uid == h.uid }
-        } catch { self.error = userMessage(error) }
-    }
-
-    private func toggleSeen(_ h: MailHeader) async {
-        guard let api = model.api else { return }
-        do {
-            try await api.mailFlag(uid: h.uid, mailbox: mailbox, seen: !h.isSeen)
-            update(h.uid) { $0.flags = MailFlags(seen: !h.isSeen, flagged: h.isFlagged) }
-        } catch { self.error = userMessage(error) }
-    }
-
     private func toggleFlag(_ h: MailHeader) async {
         guard let api = model.api else { return }
         do {
             try await api.mailFlag(uid: h.uid, mailbox: mailbox, flagged: !h.isFlagged)
-            update(h.uid) { $0.flags = MailFlags(seen: h.isSeen, flagged: !h.isFlagged) }
+            if let i = model.mail.pages[mailbox]?.items.firstIndex(where: { $0.uid == h.uid }) {
+                model.mail.pages[mailbox]?.items[i].flags = MailFlags(seen: h.isSeen, flagged: !h.isFlagged)
+            }
         } catch { self.error = userMessage(error) }
-    }
-
-    private func update(_ uid: Int64, _ f: (inout MailHeader) -> Void) {
-        if let i = items.firstIndex(where: { $0.uid == uid }) { f(&items[i]) }
     }
 
     private func openDraft(_ h: MailHeader) async {
@@ -214,22 +280,26 @@ struct MailRow: View {
     let header: MailHeader
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Circle().fill(header.isSeen ? Color.clear : Theme.tint).frame(width: 8, height: 8).padding(.top, 7)
+            // unread: a dot on the left and the sender and subject in bold; read: no dot, regular weight
+            Circle().fill(header.isSeen ? Color.clear : Theme.unread).frame(width: 10, height: 10).padding(.top, 6)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
-                    Text(Addresses.displayName(header.from ?? header.to)).font(.body.weight(header.isSeen ? .regular : .semibold)).lineLimit(1)
+                    Text(Addresses.displayName(header.from ?? header.to)).font(.body.weight(header.isSeen ? .regular : .bold)).lineLimit(1)
                     Spacer()
                     if header.hasAttachments { Image(systemName: "paperclip").foregroundStyle(Theme.secondaryText).accessibilityLabel("Has attachments") }
                     if header.isFlagged { Image(systemName: "flag.fill").foregroundStyle(.orange).accessibilityLabel("Flagged") }
-                    Text(HearthDate.short(header.date)).font(.caption).foregroundStyle(Theme.secondaryText)
+                    Text(HearthDate.short(header.date)).font(.caption).foregroundStyle(header.isSeen ? Theme.secondaryText : Theme.tint)
                 }
                 Text(header.subject?.isEmpty == false ? header.subject! : String(localized: "(no subject)"))
-                    .font(.subheadline).foregroundStyle(header.isSeen ? Theme.secondaryText : .primary).lineLimit(2)
+                    .font(.subheadline.weight(header.isSeen ? .regular : .semibold))
+                    .foregroundStyle(header.isSeen ? Theme.secondaryText : .primary).lineLimit(2)
             }
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
+        .accessibilityValue(header.isSeen ? "" : String(localized: "unread"))
+        .accessibilityIdentifier("mailRow-\(header.subject ?? "")")
     }
 }
 
