@@ -206,7 +206,9 @@ final class HearthUITests: XCTestCase {
         XCTAssertTrue(to.waitForExistence(timeout: 10))
         to.tap(); to.typeText(user)
         let subject = "Hello from the iOS app \(stamp)"
-        let s = app.textFields["subjectField"]; s.tap(); s.typeText(subject)
+        let s = app.textFields["subjectField"]
+        if !s.waitForExistence(timeout: 5) { shot("fail-send-subject"); print("FAIL-SEND \(describe(app))") }
+        s.tap(); s.typeText(subject)
         let body = app.textViews["bodyField"]; body.tap(); body.typeText("Sent by the UI test on the Simulator.")
         shot("07-compose")
         app.buttons["sendButton"].tap()
@@ -329,7 +331,9 @@ final class HearthUITests: XCTestCase {
         let to = app.textFields["toField"]; XCTAssertTrue(to.waitForExistence(timeout: 10))
         to.tap(); to.typeText(user)
         let subject = "Outbox test \(stamp)"
-        let s = app.textFields["subjectField"]; s.tap(); s.typeText(subject)
+        let s = app.textFields["subjectField"]
+        if !s.waitForExistence(timeout: 5) { shot("fail-send-subject"); print("FAIL-SEND \(describe(app))") }
+        s.tap(); s.typeText(subject)
         app.buttons["sendButton"].tap()
         let banner = app.buttons["outboxBanner"]
         XCTAssertTrue(banner.waitForExistence(timeout: 15), describe(app))
@@ -369,7 +373,9 @@ final class HearthUITests: XCTestCase {
         let to = app.textFields["toField"]; XCTAssertTrue(to.waitForExistence(timeout: 10))
         to.tap(); to.typeText(user)
         let subject = "Notify test \(stamp)"
-        let s = app.textFields["subjectField"]; s.tap(); s.typeText(subject)
+        let s = app.textFields["subjectField"]
+        if !s.waitForExistence(timeout: 5) { shot("fail-send-subject"); print("FAIL-SEND \(describe(app))") }
+        s.tap(); s.typeText(subject)
         app.buttons["sendButton"].tap()
         sleep(12)
         XCUIDevice.shared.press(.home)
@@ -385,7 +391,8 @@ final class HearthUITests: XCTestCase {
         let app = launch()
         try requireSignedIn(app)
         tab(app, "Settings")
-        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
+        if !app.navigationBars["Settings"].waitForExistence(timeout: 10) { shot("fail-19-settings"); print("FAIL-06 navbars=\(app.navigationBars.allElementsBoundByIndex.map(\.identifier)) \(describe(app))") }
+        XCTAssertTrue(app.navigationBars["Settings"].exists)
         sleep(1)
         shot("19-settings")
         app.swipeUp()
@@ -413,7 +420,9 @@ final class HearthUITests: XCTestCase {
         app.buttons["composeButton"].tap()
         let toField = app.textFields["toField"]; XCTAssertTrue(toField.waitForExistence(timeout: 10))
         toField.tap(); toField.typeText(to)
-        let s = app.textFields["subjectField"]; s.tap(); s.typeText(subject)
+        let s = app.textFields["subjectField"]
+        if !s.waitForExistence(timeout: 5) { shot("fail-send-subject"); print("FAIL-SEND \(describe(app))") }
+        s.tap(); s.typeText(subject)
         app.buttons["sendButton"].tap()
         sleep(2)
     }
@@ -756,6 +765,8 @@ final class HearthUITests: XCTestCase {
         // Notes, Search and Settings carry the control too
         for name in ["Notes", "Search", "Settings"] {
             tab(app, name)
+            // on that screen indeed (its bar), not the last one's control
+            XCTAssertTrue(app.navigationBars[name].waitForExistence(timeout: 10), "\(name)\n\(describe(app))")
             if !app.buttons["inviteTitleButton"].firstMatch.waitForExistence(timeout: 10) { shot("fail-75-\(name)") }
             XCTAssertTrue(app.buttons["inviteTitleButton"].firstMatch.exists, "\(name)\n\(describe(app))")
         }

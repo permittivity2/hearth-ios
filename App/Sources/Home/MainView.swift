@@ -8,10 +8,46 @@ struct MainView: View {
     @State private var tab = "mail"
 
     var body: some View {
+        Group {
+            if #available(iOS 18.0, *) { tabs18 } else { tabs17 }
+        }
+        .onChange(of: model.openRequest, initial: true) { _, r in if r != nil { tab = "mail" } }
+        .sheet(isPresented: Binding(get: { model.showModifyDomains }, set: { model.showModifyDomains = $0 })) {
+            ModifyDomainsView()
+        }
+    }
+
+    private var showAll: Bool { model.index.abilities.isEmpty }   // index not loaded yet: show the usual ones
+
+    /// iOS 18 and later. Six tabs: an iPhone's bar shows Mail, Drive, Notes, Search and More (Chat, Settings); an
+    /// iPad's top bar sets Search apart as the search tab (an icon at its end), so the other five fit beside it.
+    @available(iOS 18.0, *)
+    private var tabs18: some View {
         let index = model.index
-        let showAll = index.abilities.isEmpty   // index not loaded yet: show the usual ones
-        // six tabs: an iPhone's bar shows Mail, Drive, Notes, Search and More (Chat, Settings); an iPad shows all
-        TabView(selection: $tab) {
+        return TabView(selection: $tab) {
+            if showAll || index.hasMail {
+                Tab("Mail", systemImage: "envelope", value: "mail") { MailRoot() }
+                    .badge(model.mail.inboxUnread)
+            }
+            if showAll || index.hasDrive {
+                Tab("Drive", systemImage: "folder", value: "drive") { DriveRoot() }
+            }
+            if showAll || index.hasNotes {
+                Tab("Notes", systemImage: "note.text", value: "notes") { NotesRoot() }
+            }
+            // Chat: a page saying when it comes, on every suite
+            Tab("Chat", systemImage: "bubble.left.and.bubble.right", value: "chat") { ChatView() }
+            Tab("Settings", systemImage: "gearshape", value: "settings") { SettingsView() }
+            if showAll || index.hasSearch {
+                Tab("Search", systemImage: "magnifyingglass", value: "search", role: .search) { SearchView() }
+            }
+        }
+        .tabViewStyle(.sidebarAdaptable)
+    }
+
+    private var tabs17: some View {
+        let index = model.index
+        return TabView(selection: $tab) {
             if showAll || index.hasMail {
                 MailRoot().tabItem { Label("Mail", systemImage: "envelope") }.tag("mail")
                     .badge(model.mail.inboxUnread)
@@ -25,23 +61,12 @@ struct MainView: View {
             if showAll || index.hasSearch {
                 SearchView().tabItem { Label("Search", systemImage: "magnifyingglass") }.tag("search")
             }
-            // Chat: a page saying when it comes, on every suite
             ChatView().tabItem { Label("Chat", systemImage: "bubble.left.and.bubble.right") }.tag("chat")
             SettingsView().tabItem { Label("Settings", systemImage: "gearshape") }.tag("settings")
-        }
-        .modifier(SidebarAdaptable())
-        .onChange(of: model.openRequest, initial: true) { _, r in if r != nil { tab = "mail" } }
-        .sheet(isPresented: Binding(get: { model.showModifyDomains }, set: { model.showModifyDomains = $0 })) {
-            ModifyDomainsView()
         }
     }
 }
 
-struct SidebarAdaptable: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(iOS 18.0, *) { content.tabViewStyle(.sidebarAdaptable) } else { content }
-    }
-}
 
 /// A tab's navigation stack. Under an iPhone's More (Chat and Settings: six tabs) More's own navigation bar is hidden
 /// while the tab is on screen -- it would stand above the tab's own bar as a second one; tapping More again goes back
