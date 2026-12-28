@@ -31,3 +31,69 @@ enum DemoAccounts {
         if UserDefaults.standard.string(forKey: AppModel.activeKey) == nil { UserDefaults.standard.set(first.id, forKey: AppModel.activeKey) }
     }
 }
+
+/// `-HearthDemoInvites` (the UI tests, with `-HearthDemoAccounts`): a made-up suite's invite box. example.net's
+/// account may invite (2 left: each send takes one; `taken@example.com` is refused as invited already);
+/// example.org's is frozen ("Invites open in 12 days"). Every other call fails as offline. Never used otherwise.
+final class DemoInvitesProtocol: URLProtocol, @unchecked Sendable {
+    static let session: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.protocolClasses = [DemoInvitesProtocol.self]
+        return URLSession(configuration: c)
+    }()
+    nonisolated(unsafe) static var left: [String: Int] = ["api.example.net": 2]
+    nonisolated(unsafe) static var sent: [String: [String]] = [:]
+    static let lock = NSLock()
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        guard let url = request.url, url.path.hasPrefix("/api/v1/invites"), let host = url.host else {
+            client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)); return
+        }
+        let (status, body) = Self.lock.withLock { Self.answer(host: host, method: request.httpMethod ?? "GET", body: bodyData()) }
+        let r = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
+        client?.urlProtocol(self, didReceive: r, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    private func bodyData() -> Data {
+        if let b = request.httpBody { return b }
+        guard let s = request.httpBodyStream else { return Data() }
+        s.open(); defer { s.close() }
+        var d = Data(); var buf = [UInt8](repeating: 0, count: 4096)
+        while s.hasBytesAvailable { let n = s.read(&buf, maxLength: buf.count); if n <= 0 { break }; d.append(buf, count: n) }
+        return d
+    }
+
+    private static func answer(host: String, method: String, body: Data) -> (Int, String) {
+        let frozen = left[host] == nil
+        let n = left[host] ?? 5
+        switch method {
+        case "GET":
+            if frozen {
+                return (200, #"{"open": false, "left": 5, "quota": 5, "used": 0, "opens_in_days": 12, "reason": "Invites open in 12 days.", "items": [], "total": 0}"#)
+            }
+            let open = n > 0
+            let reason = open ? "null" : #""You have no invites left.""#
+            return (200, #"{"open": \#(open), "left": \#(n), "quota": 5, "used": \#(5 - n), "opens_in_days": null, "reason": \#(reason), "items": [], "total": 0}"#)
+        case "POST":
+            if frozen { return (403, #"{"error": "Invites open in 12 days."}"#) }
+            if n <= 0 { return (403, #"{"error": "You have no invites left."}"#) }
+            let address = ((try? JSONSerialization.jsonObject(with: body)) as? [String: Any])?["address"] as? String ?? ""
+            if address.lowercased() == "taken@example.com" || sent[host, default: []].contains(address.lowercased()) {
+                return (409, #"{"error": "Someone has invited \#(address) (or an address like it) already."}"#)
+            }
+            guard InviteBox.looksLikeAddress(address) else { return (400, #"{"error": "\#(address) is not an email address."}"#) }
+            left[host] = n - 1
+            sent[host, default: []].append(address.lowercased())
+            return (201, #"{"invite_id": \#(10 + sent[host]!.count), "address": "\#(address)", "mailed": true, "left": \#(n - 1), "expires_at": "2027-01-10T10:00:00Z"}"#)
+        default:
+            return (404, #"{"error": "no invite of yours with that id is out"}"#)
+        }
+    }
+}
+

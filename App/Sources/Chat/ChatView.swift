@@ -1,17 +1,32 @@
 import SwiftUI
 
-/// A place kept for chat: the tab shows only when the suite's index lists a `chat` family. A repository would
-/// implement this protocol against the suite's chat abilities when they exist.
+/// A place kept for chat. A repository would implement this protocol against the suite's chat abilities when they
+/// exist.
 protocol ChatRepository: Sendable {
     func rooms() async throws -> [String]
 }
 
+/// The Chat tab: a page with one line until chat is built.
 struct ChatView: View {
+    @Environment(AppModel.self) private var model
+    static let comingWords = "Coming end of Q1 2027 or before"
+
     var body: some View {
-        NavigationStack {
-            EmptyState(systemImage: "bubble.left.and.bubble.right", text: "Chat is coming. This suite lists it; this version of the app does not speak it yet.")
-                .navigationTitle("Chat")
-                .background(Theme.background)
+        MoreAwareStack {
+            VStack {
+                Spacer()
+                Text(Self.comingWords)
+                    .font(.title3)
+                    .foregroundStyle(Theme.secondaryText)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 24)
+                    .accessibilityIdentifier("chatComing")
+                Spacer()
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.background)
+            .navigationTitle("Chat")
+            .titleWithInvites(String(localized: "Chat"), enabled: model.active?.invites != nil)
         }
     }
 }

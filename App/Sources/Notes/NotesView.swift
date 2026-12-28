@@ -44,6 +44,7 @@ struct NotesRoot: View {
             .hearthList()
             .accessibilityIdentifier("notesList")
             .navigationTitle("Notes")
+            .titleWithInvites(String(localized: "Notes"), enabled: model.active?.invites != nil)
             .searchable(text: $query, prompt: "Search notes")
             .onSubmit(of: .search) { tick += 1 }
             .onChange(of: query) { _, q in if q.isEmpty { tick += 1 } }

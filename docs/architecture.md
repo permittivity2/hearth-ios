@@ -7,7 +7,8 @@ Hearth (app target, SwiftUI)
   Mail/  MailRoot (stack on iPhone, 3-column split on iPad) · MailList · MessageView · ComposeView · OutboxView
   Drive/ DriveRoot · DriveFolder (by id) · Quick Look
   Notes/ NotesRoot (split) · NoteDetail (Markdown) · NoteEditor
-  Chat/  ChatView + ChatRepository (shown only when the index lists a chat family)
+  Chat/  ChatView ("Coming end of Q1 2027 or before") + ChatRepository
+  Common/InviteBoxView.swift  the invite box: InviteField (under INBOX), InviteTitleControl (beside other titles)
   Common/ AppConfig (the xcconfig's values) · Theme · formatters
         │
 HearthKit (Swift package)

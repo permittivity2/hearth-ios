@@ -26,6 +26,9 @@ final class AccountContext: Identifiable {
     var lastOutboxError: String?
     var flushing = false
     var checking = false
+    /// The invite box's state (`invites`), nil where the suite has no box; when it was last asked.
+    var invites: InviteStatus?
+    var invitesAsked: Date?
 
     init(record: AccountRecord, store: SessionStore, endpoints: OAuthEndpoints, cache root: Cache, urlSession: URLSession) {
         id = record.id
@@ -39,6 +42,7 @@ final class AccountContext: Identifiable {
         index = cache.get(Cache.indexKey, as: AbilityIndex.self)?.value ?? .empty
         account = cache.get(Cache.accountKey, as: Account.self)?.value
         if let f = cache.get(Cache.mailboxesKey, as: [Mailbox].self)?.value { mail.folders = f }
+        invites = cache.get(Cache.invitesKey, as: InviteStatus.self)?.value
         if mail.folders.isEmpty, let n = cache.get(Cache.inboxUnreadKey, as: Int64.self)?.value { mail.noteInboxUnread(n) }
     }
 

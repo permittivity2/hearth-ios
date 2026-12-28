@@ -7,8 +7,8 @@ import XCTest
 @MainActor
 final class HearthUITests: XCTestCase {
     let env = ProcessInfo.processInfo.environment
-    var domain: String? { env["HEARTH_DOMAIN"] }
-    var user: String? { env["HEARTH_USER"] }
+    var domain: String? { env["HEARTH_DOMAIN"].flatMap { $0.isEmpty ? nil : $0 } }
+    var user: String? { env["HEARTH_USER"].flatMap { $0.isEmpty ? nil : $0 } }
     var password: String? {
         guard let p = env["HEARTH_PASS_FILE"], let s = try? String(contentsOfFile: p, encoding: .utf8) else { return nil }
         return s.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -143,11 +143,21 @@ final class HearthUITests: XCTestCase {
                     if signIn.exists { signIn.tap() } else { pass.typeText("\n") }
                     signedIn = true
                     sleep(2)
-                } else if !allowed && allow.exists {
+                } else if allow.exists && allow.isHittable {
+                    // again while the page stays: iOS's "Save Password?" over it (seen on the iPad) swallows a tap,
+                    // and XCTest dismisses the prompt by itself
                     sleep(1)
-                    shot("05-suite-consent-page")
+                    if !allowed { shot("05-suite-consent-page") }
                     allow.tap()
                     allowed = true
+                    sleep(2)
+                } else if allow.exists && UIDevice.current.userInterfaceIdiom == .pad {
+                    // covered: iOS's "Save Password?" sits centred over the sheet and XCTest cannot reach it by
+                    // name from here; its Not Now is left of centre, below it
+                    let centre = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                    shot("05b-save-password-prompt")
+                    centre.withOffset(CGVector(dx: -75, dy: 100)).tap()
+                    print("SIGNIN-PROOF save-password prompt: Not Now tapped by position")
                     sleep(2)
                 }
             }
@@ -166,9 +176,21 @@ final class HearthUITests: XCTestCase {
         }
     }
 
+    /// A tab by name; on an iPhone Chat and Settings sit under More (six tabs).
     func tab(_ app: XCUIApplication, _ name: String) {
         let t = app.tabBars.buttons[name]
-        if t.exists { t.tap() } else { app.buttons[name].firstMatch.tap() }
+        if t.exists { t.tap(); return }
+        let more = app.tabBars.buttons["More"]
+        if more.exists {
+            // More shows the page it showed last; a second tap on it goes back to its list
+            for _ in 0..<3 {
+                more.tap()
+                let cell = app.cells.staticTexts[name].firstMatch
+                if cell.waitForExistence(timeout: 3) { cell.tap(); return }
+            }
+            shot("fail-more-\(name)")
+        }
+        app.buttons[name].firstMatch.tap()
     }
 
     func test02_mailSendToSelfAndRead() throws {
@@ -667,8 +689,149 @@ final class HearthUITests: XCTestCase {
         shot("55-one-account-menu")
     }
 
-    var domain2: String? { env["HEARTH_DOMAIN2"] }
-    var user2: String? { env["HEARTH_USER2"] }
+    // MARK: 0.4.0: the invite box and Chat
+
+    /// The placeholder of the invite field (a text field's placeholder, never its value).
+    func invitePlaceholder(_ app: XCUIApplication) -> String {
+        app.textFields["inviteField"].firstMatch.placeholderValue ?? ""
+    }
+
+    /// Clears the invite field (its value is an address the test typed, never a secret).
+    func clearInvite(_ field: XCUIElement) {
+        // the cursor to the end first (a tap lands where it lands)
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        let n = (field.value as? String)?.count ?? 0
+        if n > 0 { field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: n + 2)) }
+    }
+
+    /// The invite box on two made-up accounts with a mocked suite (`-HearthDemoInvites`): example.net may invite (2
+    /// left), example.org is frozen ("Invites open in 12 days"). Under INBOX: a refusal in the suite's words, a send
+    /// and the count going down; beside Drive's title: the folded control and its popover; the frozen box grey; Chat's
+    /// page. Runs with no suite (CI).
+    func test18_inviteBoxAndChatOffline() throws {
+        let app = launch(reset: true, offline: true, extra: ["-HearthDemoAccounts", "-HearthDemoInvites"])
+        let field = app.textFields["inviteField"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 30), describe(app))
+        XCTAssertEqual(invitePlaceholder(app), "You have 2 invites left")
+        XCTAssertTrue(field.isEnabled)
+        XCTAssertFalse(app.buttons["inviteButton"].isEnabled, "Invite with no address")
+        sleep(1)
+        shot("70-inbox-invite-box")
+        // refused: in the suite's words
+        field.tap(); field.typeText("taken@example.com")
+        XCTAssertTrue(app.buttons["inviteButton"].isEnabled)
+        app.buttons["inviteButton"].tap()
+        let msg = app.descendants(matching: .any)["inviteMessage"].firstMatch
+        XCTAssertTrue(msg.waitForExistence(timeout: 10), describe(app))
+        XCTAssertTrue(msg.label.contains("invited taken@example.com"), msg.label)
+        XCTAssertEqual(invitePlaceholder(app), "You have 2 invites left")
+        shot("71-inbox-invite-refused")
+        // sent: the count goes down
+        clearInvite(field)
+        field.typeText("friend@example.com")
+        app.buttons["inviteButton"].tap()
+        let sent = NSPredicate(format: "label CONTAINS 'Invite sent to friend@example.com'")
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "inviteMessage").matching(sent).firstMatch.waitForExistence(timeout: 10), describe(app))
+        let one = NSPredicate(format: "placeholderValue == 'You have 1 invite left'")
+        expectation(for: one, evaluatedWith: field); waitForExpectations(timeout: 10)
+        sleep(1)
+        shot("72-inbox-invite-sent")
+        // Drive: the folded box beside the title, the field in a popover
+        tab(app, "Drive")
+        let control = app.buttons["inviteTitleButton"].firstMatch
+        if !control.waitForExistence(timeout: 10) { shot("fail-73-drive") }
+        XCTAssertTrue(control.exists, describe(app))
+        XCTAssertEqual(control.label, "You have 1 invite left")
+        sleep(1)
+        shot("73-drive-title-invite")
+        control.tap()
+        XCTAssertTrue(app.textFields["inviteField"].firstMatch.waitForExistence(timeout: 10), describe(app))
+        XCTAssertEqual(invitePlaceholder(app), "You have 1 invite left")
+        sleep(1)
+        shot("74-drive-invite-popover")
+        // away from the popover
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)).tap()
+        sleep(1)
+        // Notes, Search and Settings carry the control too
+        for name in ["Notes", "Search", "Settings"] {
+            tab(app, name)
+            if !app.buttons["inviteTitleButton"].firstMatch.waitForExistence(timeout: 10) { shot("fail-75-\(name)") }
+            XCTAssertTrue(app.buttons["inviteTitleButton"].firstMatch.exists, "\(name)\n\(describe(app))")
+        }
+        shot("75-settings-title-invite")
+        // Chat: one line
+        tab(app, "Chat")
+        let coming = app.staticTexts["chatComing"]
+        XCTAssertTrue(coming.waitForExistence(timeout: 10), describe(app))
+        XCTAssertEqual(coming.label, "Coming end of Q1 2027 or before")
+        XCTAssertTrue(app.buttons["inviteTitleButton"].firstMatch.exists)
+        sleep(1)
+        shot("76-chat")
+        // the other account (example.org): frozen, grey, the reason in words
+        tab(app, "Mail")
+        accountMenu(app).tap()
+        let second = menuRow(app, "bob@example.org")
+        XCTAssertTrue(second.waitForExistence(timeout: 10), describe(app))
+        second.tap()
+        let frozen = NSPredicate(format: "placeholderValue == 'Invites open in 12 days'")
+        let f2 = app.textFields["inviteField"].firstMatch
+        XCTAssertTrue(f2.waitForExistence(timeout: 10), describe(app))
+        expectation(for: frozen, evaluatedWith: f2); waitForExpectations(timeout: 10)
+        XCTAssertFalse(f2.isEnabled)
+        XCTAssertFalse(app.buttons["inviteButton"].isEnabled)
+        sleep(1)
+        shot("77-inbox-invites-frozen")
+        tab(app, "Drive")
+        let c2 = app.buttons["inviteTitleButton"].firstMatch
+        XCTAssertTrue(c2.waitForExistence(timeout: 10))
+        XCTAssertEqual(c2.label, "Invites open in 12 days")
+        c2.tap()
+        let reason = app.staticTexts["inviteReason"].firstMatch
+        XCTAssertTrue(reason.waitForExistence(timeout: 10), describe(app))
+        XCTAssertEqual(reason.label, "Invites open in 12 days.")
+        sleep(1)
+        shot("78-drive-invites-frozen-popover")
+    }
+
+    /// The invite box against the live suite, as the signed-in account: the words the suite gives (a new account's box
+    /// is frozen for its first 14 days), under INBOX and beside Drive's title. An invite goes out only when the box is
+    /// open and `HEARTH_INVITE_TO` names the one address allowed for live tests; otherwise nothing is sent.
+    func test19_inviteBoxLive() throws {
+        let app = launch()
+        try requireSignedIn(app)
+        tab(app, "Mail")
+        let field = app.textFields["inviteField"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 30), describe(app))
+        let words = invitePlaceholder(app)
+        print("INVITE-PROOF inbox-words=\(words) enabled=\(field.isEnabled) button=\(app.buttons["inviteButton"].isEnabled)")
+        XCTAssertTrue(words.hasPrefix("You have ") || words.hasPrefix("Invites open in ") || words == "No invites left" || words == "Invites are paused", words)
+        if !words.hasPrefix("You have ") { XCTAssertFalse(field.isEnabled) }
+        sleep(1)
+        shot("80-live-inbox-invite-box")
+        tab(app, "Drive")
+        let control = app.buttons["inviteTitleButton"].firstMatch
+        XCTAssertTrue(control.waitForExistence(timeout: 15), describe(app))
+        let driveLabel = control.label
+        XCTAssertEqual(driveLabel, words)
+        control.tap()
+        sleep(1)
+        shot("81-live-drive-invite-popover")
+        print("INVITE-PROOF drive-label=\(driveLabel) reason=\(app.staticTexts["inviteReason"].firstMatch.exists ? app.staticTexts["inviteReason"].firstMatch.label : "-")")
+        guard words.hasPrefix("You have "), let to = env["HEARTH_INVITE_TO"], to == "jeff20170316@gmail.com" else {
+            print("INVITE-PROOF no live send (box \(words.hasPrefix("You have ") ? "open" : "frozen"))")
+            return
+        }
+        let f = app.textFields["inviteField"].firstMatch
+        f.tap(); f.typeText(to)
+        app.buttons["inviteButton"].tap()
+        let msg = app.descendants(matching: .any)["inviteMessage"].firstMatch
+        XCTAssertTrue(msg.waitForExistence(timeout: 20), describe(app))
+        print("INVITE-PROOF sent message=\(msg.label) now=\(invitePlaceholder(app))")
+        shot("82-live-invite-sent")
+    }
+
+    var domain2: String? { env["HEARTH_DOMAIN2"].flatMap { $0.isEmpty ? nil : $0 } }
+    var user2: String? { env["HEARTH_USER2"].flatMap { $0.isEmpty ? nil : $0 } }
     var password2: String? {
         guard let p = env["HEARTH_PASS_FILE2"], let s = try? String(contentsOfFile: p, encoding: .utf8) else { return nil }
         return s.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -694,10 +857,12 @@ final class HearthUITests: XCTestCase {
         app.buttons["attachButton"].tap()
         let list = app.descendants(matching: .any)["mailList"]
         // the sheet closes once attached; the new account is on screen
-        let attached = NSPredicate(format: "label CONTAINS %@", domain2)
+        // the new account by its address (the first may be on the same suite)
+        let who2 = "\(user2.split(separator: "@")[0])@\(domain2)"
+        let attached = NSPredicate(format: "label CONTAINS %@", who2)
         webSignIn(app, user: user2, password: password2, retryButton: "attachButton", until: app.buttons.matching(identifier: "accountMenu").matching(attached).firstMatch)
         XCTAssertTrue(accountMenu(app).waitForExistence(timeout: 30), describe(app))
-        XCTAssertTrue(accountMenu(app).label.contains(domain2), accountMenu(app).label)
+        XCTAssertTrue(accountMenu(app).label.contains(who2), accountMenu(app).label)
         XCTAssertTrue(list.waitForExistence(timeout: 20))
         sleep(4)
         shot("57-second-domain-inbox")
@@ -709,7 +874,7 @@ final class HearthUITests: XCTestCase {
         print("MENU-ROWS \(app.buttons.allElementsBoundByIndex.filter { $0.label.contains("@") }.map(\.label))")
         first.tap()
         sleep(3)
-        XCTAssertFalse(accountMenu(app).label.contains(domain2), accountMenu(app).label)
+        XCTAssertFalse(accountMenu(app).label.contains(who2), accountMenu(app).label)
         shot("59-switched-back")
     }
 
@@ -735,7 +900,7 @@ final class HearthUITests: XCTestCase {
         sleep(3)
         XCTAssertFalse(app.buttons["detach-\(label)"].exists, describe(app))
         app.buttons["modifyDone"].tap()
-        XCTAssertFalse(accountMenu(app).label.contains(domain2))
+        XCTAssertFalse(accountMenu(app).label.contains(label))
         shot("61-after-live-detach")
     }
 }

@@ -59,7 +59,10 @@ final class AppModel {
         rootCache = (try? Cache()) ?? (try! Cache(inMemory: true))
         noAccountCache = rootCache.scoped("-")
         let args = ProcessInfo.processInfo.arguments
-        urlSession = args.contains("-HearthSimulateOffline") ? OfflineURLProtocol.session : .shared
+        // `-HearthDemoInvites` (the UI tests, with the demo accounts): the invite box's three calls answered by a mock,
+        // everything else offline
+        urlSession = args.contains("-HearthDemoInvites") ? DemoInvitesProtocol.session
+            : args.contains("-HearthSimulateOffline") ? OfflineURLProtocol.session : .shared
         // `-HearthResetState` (the UI tests): a fresh install's state -- before the accounts are read
         if args.contains("-HearthResetState") {
             sessionStore.removeAllAccounts()
@@ -165,6 +168,7 @@ final class AppModel {
 
     func refreshIndex(_ ctx: AccountContext) async {
         if let i = try? await ctx.api.index() { ctx.index = i; ctx.cache.put(Cache.indexKey, i) }
+        await loadInvites(ctx, force: true)
         if let a = try? await ctx.api.account() {
             ctx.account = a
             ctx.cache.put(Cache.accountKey, a)
@@ -172,6 +176,46 @@ final class AppModel {
                 ctx.email = a.email
                 try? sessionStore.upsert(AccountRecord(id: ctx.id, baseDomain: ctx.baseDomain, email: a.email))
             }
+        }
+    }
+
+    // MARK: the invite box (`invites`, `invite-send`; the suite's docs/invites.md)
+
+    /// The active account's invite box, asked again when older than half a minute (or `force`).
+    func loadInvites(force: Bool = false) async { if let active { await loadInvites(active, force: force) } }
+
+    func loadInvites(_ ctx: AccountContext, force: Bool = false) async {
+        // only where the suite lists the box (an index not known yet: ask; a 404 says there is none)
+        guard ctx.index.abilities.isEmpty || ctx.index.hasInvites else {
+            ctx.invites = nil; ctx.cache.remove(Cache.invitesKey); return
+        }
+        if !force, let t = ctx.invitesAsked, Date().timeIntervalSince(t) < 30 { return }
+        ctx.invitesAsked = Date()
+        do {
+            let s = try await ctx.api.invites()
+            ctx.invites = s
+            ctx.cache.put(Cache.invitesKey, s)
+        } catch let e as APIError where e.status == 404 || e.status == 403 {
+            // no box on this suite (or a token that may not see it)
+            ctx.invites = nil
+            ctx.cache.remove(Cache.invitesKey)
+        } catch {
+            // offline: the copy stays
+        }
+    }
+
+    /// Send an invite as the account on screen when the box was pressed. The count goes down at once from the
+    /// answer and is asked again; a refusal comes back in the suite's words.
+    func sendInvite(_ address: String) async -> InviteOutcome {
+        guard let ctx = active else { return InviteOutcome(sent: false, words: String(localized: "No account is attached.")) }
+        do {
+            let r = try await ctx.api.inviteSend(address: address)
+            if let s = ctx.invites { ctx.invites = InviteBox.after(s, sent: r) }
+            await loadInvites(ctx, force: true)
+            return InviteOutcome(sent: true, words: InviteBox.sentWords(r, to: address), link: r.link)
+        } catch {
+            if let e = error as? APIError, e.status == 403 { await loadInvites(ctx, force: true) }
+            return InviteOutcome(sent: false, words: userMessage(error))
         }
     }
 
@@ -537,4 +581,11 @@ final class OfflineURLProtocol: URLProtocol, @unchecked Sendable {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() { client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)) }
     override func stopLoading() {}
+}
+
+/// What the invite box says after a press.
+struct InviteOutcome: Equatable {
+    let sent: Bool
+    let words: String
+    var link: String? = nil
 }

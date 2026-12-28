@@ -78,6 +78,7 @@ struct DriveFolder: View {
         .hearthList()
         .accessibilityIdentifier("driveList")
         .navigationTitle(title)
+        .titleWithInvites(title, enabled: folderId == nil && model.active?.invites != nil)
         .navigationDestination(for: DriveItem.self) { DriveFolder(folderId: $0.id, title: $0.name) }
         .refreshable { await load() }
         .overlay { if loading && items.isEmpty { ProgressView() } }

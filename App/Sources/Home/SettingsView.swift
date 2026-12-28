@@ -11,7 +11,7 @@ struct SettingsView: View {
     @State private var cleared = false
 
     var body: some View {
-        NavigationStack {
+        MoreAwareStack {
             List {
                 Section {
                     LabeledContent("Address", value: model.account?.email ?? model.active?.email ?? "--")
@@ -88,6 +88,7 @@ struct SettingsView: View {
             }
             .hearthList()
             .navigationTitle("Settings")
+            .titleWithInvites(String(localized: "Settings"), enabled: model.active?.invites != nil)
             .confirmationDialog("Sign out of \(model.active?.label ?? "")? The app is disconnected from it and its copy on this device is removed.", isPresented: $confirmSignOut, titleVisibility: .visible) {
                 Button("Sign out", role: .destructive) { Task { await model.signOut() } }
             }

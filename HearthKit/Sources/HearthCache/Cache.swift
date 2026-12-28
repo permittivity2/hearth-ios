@@ -161,6 +161,8 @@ public final class Cache {
     public static let cursorKey = "mail-changes-cursor"
     public static let indexKey = "index"
     public static let accountKey = "account"
+    /// The invite box's last answer (`invites`).
+    public static let invitesKey = "invites"
     /// The INBOX unread count `mail-changes` last gave (an account not on screen keeps its count by it).
     public static let inboxUnreadKey = "inbox-unread"
 

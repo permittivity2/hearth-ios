@@ -25,6 +25,8 @@ public struct AbilityIndex: Codable, Sendable, Hashable {
     public var hasMailChanges: Bool { has("mail-changes") }
     public var hasDrafts: Bool { hasAll("mail-drafts", "mail-draft-save") }
     public var hasSearch: Bool { has("search") }
+    /// The invite box (hearthd 0.113.0).
+    public var hasInvites: Bool { hasAll("invites", "invite-send") }
     public var hasChunkedUploads: Bool { hasAll("drive-upload-start", "drive-upload-part", "drive-upload-finish") }
     /// Whether `mail-send` takes attachments: its record lists a `file` parameter.
     public var mailSendTakesFiles: Bool { self["mail-send"]?.takes("file") ?? false }

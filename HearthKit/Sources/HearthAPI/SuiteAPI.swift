@@ -11,6 +11,19 @@ public struct SuiteAPI: Sendable {
     public func index() async throws -> AbilityIndex { try await client.get("/api/v1") }
     public func account() async throws -> Account { try await client.get("/api/v1/account") }
 
+    // MARK: invites (docs/invites.md)
+    public func invites() async throws -> InviteStatus { try await client.get("/api/v1/invites") }
+
+    /// invite-send: 201 with the count left; a refusal is the API's sentence (403 not now, 400 not an address or one
+    /// of the suite, 409 someone invited them already).
+    public func inviteSend(address: String) async throws -> InviteSendResult {
+        try await client.send("POST", "/api/v1/invites", body: InviteSendRequest(address: address.trimmingCharacters(in: .whitespacesAndNewlines)))
+    }
+
+    public func inviteRevoke(id: Int64) async throws {
+        let _: JSONValue = try await client.send("DELETE", "/api/v1/invites/\(id)")
+    }
+
     // MARK: mail
     public func mailboxes() async throws -> [Mailbox] { try await client.get("/api/v1/mail/mailboxes", as: MailboxList.self).items }
 

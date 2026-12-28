@@ -79,6 +79,7 @@ struct SearchView: View {
             .accessibilityIdentifier("searchList")
             .overlay { if searching { ProgressView() } }
             .navigationTitle("Search")
+            .titleWithInvites(String(localized: "Search"), enabled: model.active?.invites != nil)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search everything")
             .onSubmit(of: .search) { Task { await search() } }
             .navigationDestination(for: Destination.self) { d in

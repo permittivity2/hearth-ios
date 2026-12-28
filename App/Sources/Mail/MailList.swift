@@ -142,7 +142,16 @@ struct MailList: View {
 
     private func stopEditing() { editing = false; picked = [] }
 
+    /// INBOX shows the invite box under its title (other screens fold it beside theirs).
+    private var isInbox: Bool { mailbox.uppercased() == "INBOX" || folders.first { $0.name == mailbox }?.role == "inbox" }
+
     @ViewBuilder private var rows: some View {
+            if isInbox && !editing && results == nil && model.active?.invites != nil {
+                InviteField()
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 8, trailing: 16))
+                    .listRowSeparator(.hidden)
+            }
             if inSplit && !editing {
                 AccountSwitcher(maxWidth: max(width - 48, 56))
                     .frame(maxWidth: .infinity, alignment: .leading)

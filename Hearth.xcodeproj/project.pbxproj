@@ -25,6 +25,7 @@
 		7B73FCF5CA689EECA65A9577 /* HearthApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97F6E6644BA285C71A5F1EE9 /* HearthApp.swift */; };
 		874101BB30D4CB3DDDDFF819 /* LockView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1C95E4F424BB1F882EE0B7 /* LockView.swift */; };
 		96340DEE750E180C9505F7B7 /* AccountSwitcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8309E4AA67DB1F49885B76E3 /* AccountSwitcher.swift */; };
+		9E2C87C8E36D875BD59A9BF0 /* InviteBoxView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C37BA733BD42384EBCE3BA10 /* InviteBoxView.swift */; };
 		AB391F49F95AAF101816D808 /* ComposeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F67A50026AF720215B5139DA /* ComposeView.swift */; };
 		BA8760233DAFB2AA4BDCB6CB /* DriveView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F45434ED54FCC306E7E2B68 /* DriveView.swift */; };
 		BC0733B346350EEA545E4BDA /* HearthCache in Frameworks */ = {isa = PBXBuildFile; productRef = 4FDDE3AD85245D9989B39487 /* HearthCache */; };
@@ -70,6 +71,7 @@
 		AB1C95E4F424BB1F882EE0B7 /* LockView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LockView.swift; sourceTree = "<group>"; };
 		B2D2352DA2CD7B595F79014A /* DemoAccounts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoAccounts.swift; sourceTree = "<group>"; };
 		BBB415D370BC05F3121EA073 /* Hearth.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Hearth.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		C37BA733BD42384EBCE3BA10 /* InviteBoxView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InviteBoxView.swift; sourceTree = "<group>"; };
 		CE31F20DCFEC64585CE6172A /* HearthUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = HearthUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		D23AFC5AAE01C8AD533525F4 /* HearthKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = HearthKit; path = HearthKit; sourceTree = SOURCE_ROOT; };
 		D2904CEAA36DE2D01E444EF7 /* MainView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainView.swift; sourceTree = "<group>"; };
@@ -199,6 +201,7 @@
 			children = (
 				63150A10E584F749CC682869 /* AppConfig.swift */,
 				2C68B2CB734F2493522D640E /* Format.swift */,
+				C37BA733BD42384EBCE3BA10 /* InviteBoxView.swift */,
 				57ABB77CC3ECEBA93287F515 /* Theme.swift */,
 			);
 			path = Common;
@@ -377,6 +380,7 @@
 				BA8760233DAFB2AA4BDCB6CB /* DriveView.swift in Sources */,
 				7B1614ED8630B5487EE74B84 /* Format.swift in Sources */,
 				7B73FCF5CA689EECA65A9577 /* HearthApp.swift in Sources */,
+				9E2C87C8E36D875BD59A9BF0 /* InviteBoxView.swift in Sources */,
 				874101BB30D4CB3DDDDFF819 /* LockView.swift in Sources */,
 				FED60E2DBFAE9647BF24E25B /* MailList.swift in Sources */,
 				58D0B028ED486ABB62427167 /* MailRoot.swift in Sources */,

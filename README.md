@@ -9,7 +9,7 @@ from Photos or Files -- big files in parts -- new folder, rename, trash, a share
 iOS's share sheet), your notes (search, read as Markdown, edit, new, share the text) and a Search tab over everything
 the suite searches (mail, notes, files, calendar, contacts); each list
 kept on the device so it opens at once; a best-effort check for new mail with a local notification; a Face ID /
-passcode lock; a place kept for chat the day a suite grows it. Native Swift 6 and SwiftUI, iOS 17 or newer, in the
+passcode lock; the suite's invite box (0.4.0); a Chat tab kept for chat ("Coming end of Q1 2027 or before"). Native Swift 6 and SwiftUI, iOS 17 or newer, in the
 suite's skin -- light, dark, or as the system is (Settings, Appearance; System by default). Apache-2.0.
 
 The stock build is Silver Linings' (`com.silverliningsllc.hearth`); nothing else in the code names a suite -- a fork
@@ -42,11 +42,21 @@ App Store build, no IPA.
   polled (at the start, on the way back to the foreground, every two minutes while open, and in the background
   check) and notifies with its address as the subtitle; a tap switches to that account and opens the message.
   0.2.0's one session becomes the first account at the first start of 0.3.0, with its copy and outbox, no sign-in.
+- **The invite box** (0.4.0, hearthd 0.113.0's `invites`, `invite-send`): as on the suite's pages, a field whose
+  placeholder says "You have 5 invites left" and an **Invite** button, sitting under the INBOX title; on Drive, Notes,
+  Search, Chat and Settings it is folded beside the title (an icon with the count; a tap opens the field in a popover).
+  While the account may not invite the box is grey and says why ("Invites open in 12 days", "No invites left",
+  "Invites are paused"; the suite's whole sentence under it in the popover). A refusal shows in the suite's words
+  (not an address, an address of the suite, invited already); the count goes down at once and is asked again. It is
+  per account: switching shows the other account's box. Six tabs on an iPhone put Chat and Settings under More (an
+  iPad shows all six); More's own bar is hidden there so only the tab's bar shows. The titles of the folded screens
+  are inline (iOS 26's large-title slot would hold the control too, but what it holds is not in the accessibility
+  tree: VoiceOver could not reach it).
 - **The connect link** `https://account.<bd>/app/connect?u=<email>` and `hearth://connect?bd=<bd>&u=<email>` fill
   the suite and the address; the address goes to the login as `login_hint`. The QR scanner (VisionKit) reads the
   same link. Typing the base domain works too. See `docs/connect-link.md`.
 - **The ability index** `GET /api/v1` is fetched at sign-in and kept: the tabs follow what the suite lists (Chat
-  appears when a `chat` family does), the attach button shows when `mail-send` lists `file`, uploads over 64 MB go
+  is always there, a page saying when it comes; the invite box shows when `invites` and `invite-send` are listed), the attach button shows when `mail-send` lists `file`, uploads over 64 MB go
   in parts when `drive-upload-start|part|finish` are listed, drafts when `mail-drafts` is. Every error on screen is
   the API's own sentence.
 - **On the device**: SwiftData keeps each list's last answer (folders, a folder's newest headers, a message once
