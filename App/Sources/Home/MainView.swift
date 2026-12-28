@@ -9,7 +9,9 @@ struct MainView: View {
 
     var body: some View {
         Group {
-            if #available(iOS 18.0, *) { tabs18 } else { tabs17 }
+            // the search tab for an iPad only: on an iPhone it turns the bar into a search field and the Search
+            // screen's own box and title go
+            if #available(iOS 18.0, *), UIDevice.current.userInterfaceIdiom == .pad { tabs18 } else { tabs17 }
         }
         .onChange(of: model.openRequest, initial: true) { _, r in if r != nil { tab = "mail" } }
         .sheet(isPresented: Binding(get: { model.showModifyDomains }, set: { model.showModifyDomains = $0 })) {
@@ -19,8 +21,8 @@ struct MainView: View {
 
     private var showAll: Bool { model.index.abilities.isEmpty }   // index not loaded yet: show the usual ones
 
-    /// iOS 18 and later. Six tabs: an iPhone's bar shows Mail, Drive, Notes, Search and More (Chat, Settings); an
-    /// iPad's top bar sets Search apart as the search tab (an icon at its end), so the other five fit beside it.
+    /// An iPad on iOS 18 and later: the top bar sets Search apart as the search tab (an icon at its end), so Mail,
+    /// Drive, Notes, Chat and Settings fit beside it (six in a row did not: Settings went behind an arrow).
     @available(iOS 18.0, *)
     private var tabs18: some View {
         let index = model.index
@@ -45,6 +47,7 @@ struct MainView: View {
         .tabViewStyle(.sidebarAdaptable)
     }
 
+    /// An iPhone (and iOS 17): six tabs, the bar shows Mail, Drive, Notes, Search and More (Chat, Settings).
     private var tabs17: some View {
         let index = model.index
         return TabView(selection: $tab) {

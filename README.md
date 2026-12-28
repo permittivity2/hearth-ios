@@ -48,8 +48,9 @@ App Store build, no IPA.
   While the account may not invite the box is grey and says why ("Invites open in 12 days", "No invites left",
   "Invites are paused"; the suite's whole sentence under it in the popover). A refusal shows in the suite's words
   (not an address, an address of the suite, invited already); the count goes down at once and is asked again. It is
-  per account: switching shows the other account's box. Six tabs on an iPhone put Chat and Settings under More (an
-  iPad shows all six); More's own bar is hidden there so only the tab's bar shows. The titles of the folded screens
+  per account: switching shows the other account's box. Six tabs: an iPhone shows Mail, Drive, Notes, Search and More
+  (Chat, Settings; More's own bar is hidden there so only the tab's bar shows); an iPad's top bar shows Mail, Drive,
+  Notes, Chat and Settings with Search as the search icon at its end (iOS 18's search tab). The titles of the folded screens
   are inline (iOS 26's large-title slot would hold the control too, but what it holds is not in the accessibility
   tree: VoiceOver could not reach it).
 - **The connect link** `https://account.<bd>/app/connect?u=<email>` and `hearth://connect?bd=<bd>&u=<email>` fill

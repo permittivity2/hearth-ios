@@ -419,12 +419,25 @@ final class HearthUITests: XCTestCase {
     func send(_ app: XCUIApplication, to: String, subject: String) {
         app.buttons["composeButton"].tap()
         let toField = app.textFields["toField"]; XCTAssertTrue(toField.waitForExistence(timeout: 10))
+        sleep(1)
+        if !toField.exists {
+            // the sheet went away by itself (seen once when Write came while the last sheet was still closing):
+            // evidence, then once more
+            shot("fail-compose-vanished")
+            print("COMPOSE-VANISHED \(describe(app))")
+            app.buttons["composeButton"].tap()
+            XCTAssertTrue(toField.waitForExistence(timeout: 10))
+        }
         toField.tap(); toField.typeText(to)
         let s = app.textFields["subjectField"]
         if !s.waitForExistence(timeout: 5) { shot("fail-send-subject"); print("FAIL-SEND \(describe(app))") }
         s.tap(); s.typeText(subject)
         app.buttons["sendButton"].tap()
-        sleep(2)
+        // the sheet stays until the suite has the message; the next Write must wait for it to be gone (a sheet
+        // still closing takes the next one with it)
+        let gone = NSPredicate(format: "exists == false")
+        expectation(for: gone, evaluatedWith: app.textFields["toField"]); waitForExpectations(timeout: 30)
+        sleep(1)
     }
 
     func waitForRows(_ app: XCUIApplication, _ subjects: [String]) {
@@ -564,6 +577,9 @@ final class HearthUITests: XCTestCase {
         try requireSignedIn(app)
         tab(app, "Drive")
         let file = app.staticTexts["ios-test.pdf"]
+        // below the folders each run adds: scrolled to
+        _ = app.descendants(matching: .any)["driveList"].waitForExistence(timeout: 20)
+        for _ in 0..<8 where !(file.exists && file.isHittable) { app.descendants(matching: .any)["driveList"].firstMatch.swipeUp(); sleep(1) }
         XCTAssertTrue(file.waitForExistence(timeout: 20), describe(app))
         file.press(forDuration: 1.2)
         let link = app.buttons["shareLinkButton"]
