@@ -112,6 +112,7 @@ final class HearthUITests: XCTestCase {
         var signedIn = false, allowed = false
         let deadline = Date().addingTimeInterval(120)
         var retried = false
+        var allowTries = 0
         while !done.exists && Date() < deadline {
             // a client the suite removed: the login says so in the sheet; closing it makes the app register afresh
             if !retried, safari.staticTexts["Unknown OAuth client."].exists || app.staticTexts["Unknown OAuth client."].exists {
@@ -143,21 +144,21 @@ final class HearthUITests: XCTestCase {
                     if signIn.exists { signIn.tap() } else { pass.typeText("\n") }
                     signedIn = true
                     sleep(2)
-                } else if allow.exists && allow.isHittable {
-                    // again while the page stays: iOS's "Save Password?" over it (seen on the iPad) swallows a tap,
-                    // and XCTest dismisses the prompt by itself
+                } else if allow.exists && allowTries < 4 {
+                    // again while the page stays: iOS's "Save Password?" (seen on the iPad) sits centred over the
+                    // sheet and swallows the tap; XCTest cannot reach it by name from here, so from the second try its
+                    // Not Now (left of centre, below it) is tapped by position first
+                    if allowTries > 0 && UIDevice.current.userInterfaceIdiom == .pad {
+                        shot("05b-save-password-prompt")
+                        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: -75, dy: 100)).tap()
+                        print("SIGNIN-PROOF save-password prompt: Not Now tapped by position")
+                        sleep(2)
+                    }
                     sleep(1)
                     if !allowed { shot("05-suite-consent-page") }
-                    allow.tap()
+                    if allow.exists { allow.tap() }
                     allowed = true
-                    sleep(2)
-                } else if allow.exists && UIDevice.current.userInterfaceIdiom == .pad {
-                    // covered: iOS's "Save Password?" sits centred over the sheet and XCTest cannot reach it by
-                    // name from here; its Not Now is left of centre, below it
-                    let centre = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-                    shot("05b-save-password-prompt")
-                    centre.withOffset(CGVector(dx: -75, dy: 100)).tap()
-                    print("SIGNIN-PROOF save-password prompt: Not Now tapped by position")
+                    allowTries += 1
                     sleep(2)
                 }
             }

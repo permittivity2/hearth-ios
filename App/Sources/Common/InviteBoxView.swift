@@ -49,6 +49,8 @@ struct InviteField: View {
                     Label(outcome.words, systemImage: outcome.sent ? "checkmark.circle" : "exclamationmark.triangle")
                         .font(.footnote)
                         .foregroundStyle(outcome.sent ? Theme.secondaryText : Theme.danger)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(outcome.words)
                         .accessibilityIdentifier("inviteMessage")
                     if let link = outcome.link, let url = URL(string: link) {
                         ShareLink(item: url) { Label("Share the link", systemImage: "square.and.arrow.up") }.font(.footnote)
