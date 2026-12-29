@@ -64,18 +64,20 @@ extension HearthUITests {
         element(app, "tabDown-search").tap()
         sleep(1)
         shot("101-tab-order")
+        goBack(app)
         if UIDevice.current.userInterfaceIdiom == .phone {
             XCTAssertEqual(app.tabBars.buttons.element(boundBy: 0).label, "Mail", describe(app))
             XCTAssertEqual(app.tabBars.buttons.element(boundBy: 1).label, "Search", describe(app))
         }
+        openSettings(app, "settingsTabOrder")
         var reset = element(app, "tabOrderReset")
         for _ in 0..<3 where !(reset.exists && reset.isHittable) { app.swipeUp() }
         if !reset.exists { reset = app.buttons["Back to the standard order"].firstMatch }
         if !reset.exists { shot("fail-tab-reset") }
         reset.tap()
         sleep(1)
-        if UIDevice.current.userInterfaceIdiom == .phone { XCTAssertEqual(app.tabBars.buttons.element(boundBy: 0).label, "Search") }
         goBack(app)
+        if UIDevice.current.userInterfaceIdiom == .phone { XCTAssertEqual(app.tabBars.buttons.element(boundBy: 0).label, "Search") }
 
         // blocked addresses
         openSettings(app, "settingsBlocked")
@@ -317,12 +319,12 @@ extension HearthUITests {
         openSettings(app, "settingsTabOrder")
         XCTAssertTrue(element(app, "tabDown-search").waitForExistence(timeout: 10), describe(app))
         element(app, "tabDown-search").tap(); sleep(1)
-        if UIDevice.current.userInterfaceIdiom == .phone { XCTAssertEqual(app.tabBars.buttons.element(boundBy: 0).label, "Mail", describe(app)) }
         shot("200-live-tab-order")
-        var reset = element(app, "tabOrderReset")
+        goBack(app)
+        if UIDevice.current.userInterfaceIdiom == .phone { XCTAssertEqual(app.tabBars.buttons.element(boundBy: 0).label, "Mail", describe(app)) }
+        openSettings(app, "settingsTabOrder")
+        let reset = app.buttons["Back to the standard order"].firstMatch
         for _ in 0..<3 where !(reset.exists && reset.isHittable) { app.swipeUp() }
-        if !reset.exists { reset = app.buttons["Back to the standard order"].firstMatch }
-        if !reset.exists { shot("fail-tab-reset") }
         reset.tap(); sleep(1)
         goBack(app)
         // blocked addresses: block a masked address, see why, unblock

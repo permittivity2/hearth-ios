@@ -12,6 +12,7 @@ import HearthCache
 struct TabOrderView: View {
     @Environment(AppModel.self) private var model
     @State private var order: [String] = []
+    @State private var changed = false
 
     private var account: String { model.active?.id ?? "-" }
 
@@ -39,12 +40,12 @@ struct TabOrderView: View {
                 .onMove { from, to in order.move(fromOffsets: from, toOffset: to); save() }
             } footer: {
                 Text(UIDevice.current.userInterfaceIdiom == .pad
-                     ? "The first four show in the bar beside Search; the rest under More. Kept for this account on this device. The app always opens on Mail."
-                     : "The first four show in the bar; the rest under More. Kept for this account on this device. The app always opens on Mail.")
+                     ? "The first four show in the bar beside Search; the rest under More. The bar changes when you go back. Kept for this account on this device. The app always opens on Mail."
+                     : "The first four show in the bar; the rest under More. The bar changes when you go back. Kept for this account on this device. The app always opens on Mail.")
             }
             .hearthRow()
             Section {
-                Button("Back to the standard order") { TabOrder.reset(account: account); load(); model.tabOrderTick += 1 }
+                Button("Back to the standard order") { TabOrder.reset(account: account); load(); changed = true }
                     .accessibilityIdentifier("tabOrderReset")
             } footer: { Text("Search, Mail, Chat, Calendar, Drive, Contacts, Notes, then Settings.") }
             .hearthRow()
@@ -53,6 +54,8 @@ struct TabOrderView: View {
         .navigationTitle("Tab order")
         .toolbar { EditButton() }
         .onAppear(perform: load)
+        // the bar takes the new order on the way back (rebuilt at once, an older iOS closed this screen under the finger)
+        .onDisappear { if changed { changed = false; model.tabOrderTick += 1 } }
     }
 
     private func place(_ i: Int, _ id: String) -> String {
@@ -66,7 +69,7 @@ struct TabOrderView: View {
 
     private func load() { order = TabOrder.load(account: account, available: TabCatalog.available(model.index)) }
     private func move(_ id: String, _ step: Int) { order = TabOrder.move(order, id, by: step); save() }
-    private func save() { TabOrder.save(order, account: account); model.tabOrderTick += 1 }
+    private func save() { TabOrder.save(order, account: account); changed = true }
 }
 
 // MARK: blocked addresses
