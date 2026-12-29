@@ -22,6 +22,8 @@ public final class OutboxMessage {
     public var subject: String
     public var text: String
     public var inReplyTo: String?
+    /// The address it goes out from (the compose's From row; nil: the account's own).
+    public var from: String? = nil
     /// Saved draft to delete once this went out.
     public var draftUid: Int64?
     /// File names under `Outbox/<id>/`.
@@ -41,7 +43,7 @@ public final class OutboxMessage {
         self.tries = 0; self.refused = false
     }
 
-    public var request: SendMailRequest { SendMailRequest(to: to, cc: cc, bcc: bcc, subject: subject, text: text, inReplyTo: inReplyTo) }
+    public var request: SendMailRequest { SendMailRequest(to: to, cc: cc, bcc: bcc, subject: subject, text: text, from: from, inReplyTo: inReplyTo) }
 }
 
 /// The on-device copy (SwiftData). Lists are stored as the API's JSON under a key; the UI shows them at once and
@@ -163,6 +165,7 @@ public final class Cache {
     public static let accountKey = "account"
     /// The invite box's last answer (`invites`).
     public static let invitesKey = "invites"
+    public static let identitiesKey = "mail-identities"
     /// The INBOX unread count `mail-changes` last gave (an account not on screen keeps its count by it).
     public static let inboxUnreadKey = "inbox-unread"
 
@@ -186,6 +189,7 @@ public final class Cache {
         let m = OutboxMessage(to: request.to, cc: request.cc, bcc: request.bcc, subject: request.subject, text: request.text,
                               inReplyTo: request.inReplyTo, draftUid: draftUid, attachments: [])
         m.account = account.isEmpty ? nil : account
+        m.from = request.from
         if !files.isEmpty {
             let dir = Self.outboxFolder.appendingPathComponent(m.id.uuidString, isDirectory: true)
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

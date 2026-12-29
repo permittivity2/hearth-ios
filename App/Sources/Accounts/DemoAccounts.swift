@@ -26,6 +26,12 @@ enum DemoAccounts {
                            date: "2026-12-2\(7 - min(i, 6))T09:00:00Z", flags: MailFlags(seen: i >= unread, flagged: false))
             }
             c.put(Cache.mailKey("INBOX"), MailPage(mailbox: "INBOX", items: items))
+            // the newest message opened once, so a reply can be shown offline: it came to a masked address of the
+            // account's own domain (the reply-from test)
+            let local = (record.email ?? "x@x").split(separator: "@").first.map(String.init) ?? "x"
+            let msg = #"{"uid": 100, "mailbox": "INBOX", "from": "Sender 1 <sender1@\#(record.baseDomain)>", "from_address": "sender1@\#(record.baseDomain)", "to": "\"Shop\" <Shop-7F3@\#(local).\#(record.baseDomain)>, other@elsewhere.example", "subject": "\#(subjects[0])", "date": "2026-12-27T09:00:00Z", "message_id": "<demo-100@\#(record.baseDomain)>", "text": "Hello."}"#
+            let d = JSONDecoder(); d.keyDecodingStrategy = .convertFromSnakeCase
+            if let m = try? d.decode(MailMessage.self, from: Data(msg.utf8)) { c.put(Cache.messageKey("INBOX", 100), m) }
             c.put(Cache.cursorKey, "demo")
         }
         if UserDefaults.standard.string(forKey: AppModel.activeKey) == nil { UserDefaults.standard.set(first.id, forKey: AppModel.activeKey) }
@@ -34,7 +40,9 @@ enum DemoAccounts {
 
 /// `-HearthDemoInvites` (the UI tests, with `-HearthDemoAccounts`): a made-up suite's invite box. example.net's
 /// account may invite (2 left: each send takes one; `taken@example.com` is refused as invited already);
-/// example.org's is frozen ("Invites open in 12 days"). Every other call fails as offline. Never used otherwise.
+/// example.org's is frozen ("Invites open in 12 days"). Also example.net's addresses (`mail-identities`: its own,
+/// its own domain, 40 aliases, a catch-all) and `mail-send`, which refuses a From outside them in the suite's
+/// sentence. Every other call fails as offline. Never used otherwise.
 final class DemoInvitesProtocol: URLProtocol, @unchecked Sendable {
     static let session: URLSession = {
         let c = URLSessionConfiguration.ephemeral
@@ -50,10 +58,12 @@ final class DemoInvitesProtocol: URLProtocol, @unchecked Sendable {
     override func stopLoading() {}
 
     override func startLoading() {
-        guard let url = request.url, url.path.hasPrefix("/api/v1/invites"), let host = url.host else {
+        guard let url = request.url, let host = url.host,
+              url.path.hasPrefix("/api/v1/invites") || url.path == "/api/v1/mail/identities" || url.path == "/api/v1/mail/send" else {
             client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)); return
         }
-        let (status, body) = Self.lock.withLock { Self.answer(host: host, method: request.httpMethod ?? "GET", body: bodyData()) }
+        let (status, body) = url.path.hasPrefix("/api/v1/mail/") ? Self.mail(host: host, path: url.path, body: bodyData())
+            : Self.lock.withLock { Self.answer(host: host, method: request.httpMethod ?? "GET", body: bodyData()) }
         let r = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
         client?.urlProtocol(self, didReceive: r, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(body.utf8))
@@ -67,6 +77,29 @@ final class DemoInvitesProtocol: URLProtocol, @unchecked Sendable {
         var d = Data(); var buf = [UInt8](repeating: 0, count: 4096)
         while s.hasBytesAvailable { let n = s.read(&buf, maxLength: buf.count); if n <= 0 { break }; d.append(buf, count: n) }
         return d
+    }
+
+    static func identities(host: String) -> String {
+        let bd = host.hasPrefix("api.") ? String(host.dropFirst(4)) : host
+        // the demo accounts' addresses (DemoAccounts.first/second)
+        let me = bd == "example.net" ? "annabelle.longname@example.net" : "bob@example.org"
+        let local = me.split(separator: "@").first.map(String.init) ?? "x"
+        var items = [#"{"address": "\#(me)", "kind": "own", "name": "Demo", "default": true, "note": "your address", "identity": "\#(me)"}"#,
+                     #"{"address": "*@\#(local).\#(bd)", "kind": "own-domain-pattern", "name": "Demo", "default": false, "note": "any address at \#(local).\#(bd): every one reaches your mailbox (your masked addresses)", "identity": null}"#]
+        items += (0..<40).map { #"{"address": "alias\#(String(format: "%02d", $0))@\#(bd)", "kind": "alias", "name": "Demo", "default": false, "note": "an alias of yours", "identity": "alias\#(String(format: "%02d", $0))@\#(bd)"}"# }
+        items.append(#"{"address": "*@catchall.example", "kind": "catch-all-domain", "name": "Demo", "default": false, "note": "any address at catchall.example: its catch-all is yours", "identity": "\#(local)@catchall.example"}"#)
+        return #"{"default": "\#(me)", "own_domain": "*@\#(local).\#(bd)", "total": \#(items.count), "items": [\#(items.joined(separator: ","))], "rule": "you may send from \#(me), any address at \#(local).\#(bd), 40 aliases or any address at catchall.example"}"#
+    }
+
+    private static func mail(host: String, path: String, body: Data) -> (Int, String) {
+        let d = JSONDecoder(); d.keyDecodingStrategy = .convertFromSnakeCase
+        let ids = try? d.decode(MailIdentities.self, from: Data(identities(host: host).utf8))
+        if path == "/api/v1/mail/identities" { return (200, identities(host: host)) }
+        let from = ((try? JSONSerialization.jsonObject(with: body)) as? [String: Any])?["from"] as? String ?? ids?.default ?? ""
+        guard let ids, ReplyFrom.matches(from, ids) else {
+            return (400, #"{"error": "'\#(from)' is not one of your addresses: you may send only from \#(ids?.rule?.replacingOccurrences(of: "you may send from ", with: "") ?? "your own") (mail-identities lists them)"}"#)
+        }
+        return (202, #"{"message_id": "<demo@\#(host)>", "from": "\#(from)", "queued": "queued as DEMO"}"#)
     }
 
     private static func answer(host: String, method: String, body: Data) -> (Int, String) {

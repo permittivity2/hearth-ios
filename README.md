@@ -43,7 +43,8 @@ App Store build, no IPA.
   check) and notifies with its address as the subtitle; a tap switches to that account and opens the message.
   0.2.0's one session becomes the first account at the first start of 0.3.0, with its copy and outbox, no sign-in.
 - **The invite box** (0.4.0, hearthd 0.113.0's `invites`, `invite-send`): as on the suite's pages, a field whose
-  placeholder says "You have 5 invites left" and an **Invite** button, sitting under the INBOX title; on Drive, Notes,
+  placeholder says "You have 5 invites left" ("Invites: unlimited" for an account an administrator made unlimited --
+  never the API's 999; "Next invite in 3 days" when the rolling window's invites are all out, hearthd 0.117.0) and an **Invite** button, sitting under the INBOX title; on Drive, Notes,
   Search, Chat and Settings it is folded beside the title (an icon with the count; a tap opens the field in a popover).
   While the account may not invite the box is grey and says why ("Invites open in 12 days", "No invites left",
   "Invites are paused"; the suite's whole sentence under it in the popover). A refusal shows in the suite's words
@@ -53,6 +54,17 @@ App Store build, no IPA.
   Notes, Chat and Settings with Search as the search icon at its end (iOS 18's search tab). The titles of the folded screens
   are inline (iOS 26's large-title slot would hold the control too, but what it holds is not in the accessibility
   tree: VoiceOver could not reach it).
+- **Reply from the right address** (0.5.0, hearthd 0.117.0's `mail-identities`): a reply, a reply-all and a forward
+  go out from the address the original was sent to -- X-Original-To, To, Cc, then Delivered-To, as written there,
+  matched without regard to case against the account's addresses: its own, any address at its own domain
+  `<local>.<base domain>` (a masked address), an alias, any address at a domain whose catch-all is its -- else from
+  the account's own address; a new message from the account's own. The **From** row at the top of the editor opens
+  the account's addresses (searchable once there are more than eight: an account may hold well over a thousand, the
+  list is lazy) and **Use another address**: type one, e.g. a masked address made up for this message at the own
+  domain (tapping the `*@<local>.<bd>` row starts it). The app says whether it is one of yours; the suite decides,
+  and a refusal shows at the top of the editor in the suite's own sentence. The choice belongs to that message only;
+  a saved draft keeps its From (`mail-draft-save` `from`), the outbox keeps it while offline. An older suite without
+  the ability: the account's address and its own domain.
 - **The connect link** `https://account.<bd>/app/connect?u=<email>` and `hearth://connect?bd=<bd>&u=<email>` fill
   the suite and the address; the address goes to the login as `login_hint`. The QR scanner (VisionKit) reads the
   same link. Typing the base domain works too. See `docs/connect-link.md`.

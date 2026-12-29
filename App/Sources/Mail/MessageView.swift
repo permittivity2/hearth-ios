@@ -70,6 +70,10 @@ struct MessageView: View {
                     Button { compose = .forward(m) } label: { Image(systemName: "arrowshape.turn.up.right") }
                         .accessibilityLabel("Forward").accessibilityIdentifier("forwardButton")
                     Menu {
+                        Button { compose = .replyAll(to: m, identities: model.active?.fromIdentities) } label: {
+                            Label("Reply all", systemImage: "arrowshape.turn.up.left.2")
+                        }
+                        .accessibilityIdentifier("replyAllButton")
                         Button { Task { await flag(m) } } label: {
                             Label((m.flags?.flagged ?? false) ? "Unflag" : "Flag", systemImage: "flag")
                         }

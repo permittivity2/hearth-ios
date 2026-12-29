@@ -832,8 +832,10 @@ final class HearthUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 30), describe(app))
         let words = invitePlaceholder(app)
         print("INVITE-PROOF inbox-words=\(words) enabled=\(field.isEnabled) button=\(app.buttons["inviteButton"].isEnabled)")
-        XCTAssertTrue(words.hasPrefix("You have ") || words.hasPrefix("Invites open in ") || words == "No invites left" || words == "Invites are paused", words)
-        if !words.hasPrefix("You have ") { XCTAssertFalse(field.isEnabled) }
+        XCTAssertTrue(words.hasPrefix("You have ") || words == "Invites: unlimited" || words.hasPrefix("Invites open in ") || words.hasPrefix("Next invite in ") || words == "No invites left" || words == "Invites are paused", words)
+        let open = words.hasPrefix("You have ") || words == "Invites: unlimited"
+        XCTAssertFalse(words.contains("999"), words)
+        if !open { XCTAssertFalse(field.isEnabled) }
         sleep(1)
         shot("80-live-inbox-invite-box")
         tab(app, "Drive")
@@ -856,6 +858,183 @@ final class HearthUITests: XCTestCase {
         XCTAssertTrue(msg.waitForExistence(timeout: 20), describe(app))
         print("INVITE-PROOF sent message=\(msg.label) now=\(invitePlaceholder(app))")
         shot("82-live-invite-sent")
+    }
+
+    // MARK: reply-from (0.5.0)
+
+    /// The compose's From: its value is the address (the label says "From <address>").
+    func fromValue(_ app: XCUIApplication) -> String {
+        let f = fromControl(app)
+        XCTAssertTrue(f.waitForExistence(timeout: 10), describe(app))
+        return f.value as? String ?? ""
+    }
+
+    func fromControl(_ app: XCUIApplication) -> XCUIElement { app.descendants(matching: .any).matching(identifier: "composeFrom").firstMatch }
+
+    func waitFrom(_ app: XCUIApplication, _ address: String, timeout: TimeInterval = 15) {
+        let f = fromControl(app)
+        let end = Date().addingTimeInterval(timeout)
+        while Date() < end { if f.exists, (f.value as? String) == address { return }; usleep(300_000) }
+        shot("fail-from-\(address)")
+        XCTFail("From is \(f.exists ? (f.value as? String ?? "nil") : "not shown") (label \(f.exists ? f.label : "-")), not \(address)\n\(describe(app))")
+    }
+
+    /// The picker: "Use another address" with a typed one.
+    func useOther(_ app: XCUIApplication, _ address: String) -> String {
+        fromControl(app).tap()
+        let field = app.textFields["fromOtherField"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10), describe(app))
+        field.tap(); field.typeText(address)
+        let note = app.staticTexts["fromOtherNote"].firstMatch
+        let said = note.waitForExistence(timeout: 5) ? note.label : "-"
+        app.buttons["fromOtherUse"].firstMatch.tap()
+        waitFrom(app, address)
+        sleep(1)   // the picker's sheet closing takes a tap with it
+        return said
+    }
+
+    func pickRow(_ app: XCUIApplication, _ address: String, shot name: String? = nil) {
+        fromControl(app).tap()
+        let r = app.buttons["fromRow-\(address.lowercased())"].firstMatch
+        XCTAssertTrue(r.waitForExistence(timeout: 10), describe(app))
+        if let name { sleep(1); shot(name) }
+        r.tap()
+        waitFrom(app, address)
+        sleep(1)
+    }
+
+    /// The suite's refusal, as it said it, anywhere on the compose.
+    func refusal(_ app: XCUIApplication, containing s: String, timeout: TimeInterval = 30) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", s)).firstMatch
+    }
+
+    /// The reply-from on a made-up account with a mocked suite (`-HearthDemoInvites`): a reply defaults to the masked
+    /// address the message came to (as written, case kept), the picker searches 43 addresses, a listed one and a
+    /// typed one at the own domain are taken, a typed foreign one is refused by the suite in its words, a new message
+    /// is from the account's own address.
+    func test20_replyFromOffline() throws {
+        let app = launch(reset: true, offline: true, extra: ["-HearthDemoAccounts", "-HearthDemoInvites"])
+        let r = row(app, "Quarterly numbers")
+        XCTAssertTrue(r.waitForExistence(timeout: 30), describe(app))
+        r.tap()
+        let reply = app.buttons["replyButton"]
+        XCTAssertTrue(reply.waitForExistence(timeout: 15), describe(app))
+        reply.tap()
+        waitFrom(app, "Shop-7F3@annabelle.longname.example.net")
+        sleep(1)
+        shot("90-reply-from-masked")
+        // the picker: searchable (43 addresses), a listed alias
+        fromControl(app).tap()
+        XCTAssertTrue(app.buttons["fromRow-annabelle.longname@example.net"].firstMatch.waitForExistence(timeout: 10), describe(app))
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5), "no search field for 43 addresses\n\(describe(app))")
+        sleep(1)
+        shot("91-from-picker")
+        search.tap(); search.typeText("alias07")
+        let a7 = app.buttons["fromRow-alias07@example.net"].firstMatch
+        XCTAssertTrue(a7.waitForExistence(timeout: 5), describe(app))
+        XCTAssertFalse(app.buttons["fromRow-alias08@example.net"].exists)
+        sleep(1)
+        shot("92-from-picker-search")
+        a7.tap()
+        waitFrom(app, "alias07@example.net")
+        // typed at the own domain
+        let note = useOther(app, "made-up-1@annabelle.longname.example.net")
+        XCTAssertEqual(note, "One of your addresses.")
+        // typed foreign: the app lets it go, the suite refuses in its words
+        let note2 = useOther(app, "x@example.info")
+        XCTAssertEqual(note2, "Not in your list: the suite decides when you send.")
+        app.buttons["sendButton"].tap()
+        let refused = refusal(app, containing: "'x@example.info' is not one of your addresses: you may send only from")
+        if !refused.waitForExistence(timeout: 15) { shot("fail-93") }
+        XCTAssertTrue(refused.exists, "send enabled=\(app.buttons["sendButton"].isEnabled)\n\(describe(app))")
+        sleep(1)
+        shot("93-from-refused")
+        // back to a listed one: it goes
+        pickRow(app, "annabelle.longname@example.net")
+        app.buttons["sendButton"].tap()
+        let gone = NSPredicate(format: "exists == false")
+        expectation(for: gone, evaluatedWith: fromControl(app)); waitForExpectations(timeout: 20)
+        sleep(1)
+        // reply all: from the masked address too; the sender and the other recipient, never the account itself
+        app.buttons["messageMore"].firstMatch.tap()
+        let all = app.buttons["replyAllButton"].firstMatch
+        XCTAssertTrue(all.waitForExistence(timeout: 10), describe(app))
+        all.tap()
+        waitFrom(app, "Shop-7F3@annabelle.longname.example.net")
+        let to = app.textFields["toField"].firstMatch.value as? String ?? ""
+        XCTAssertEqual(to, "sender1@example.net, other@elsewhere.example")
+        app.buttons["Cancel"].firstMatch.tap()
+        sleep(1)
+        // a new message: the account's own address
+        backToList(app)
+        let write = app.buttons["composeButton"]
+        XCTAssertTrue(write.waitForExistence(timeout: 10), describe(app))
+        write.tap()
+        waitFrom(app, "annabelle.longname@example.net")
+        app.buttons["Cancel"].tap()
+    }
+
+    /// Live, against mail sent from outside (offsite's mutt, as the test Gmail address) to a masked address of the
+    /// account (`RF masked <stamp>` to replytest-<stamp>@<local>.<bd>) and to an alias of it (`RF alias <stamp>` to
+    /// `HEARTH_RF_ALIAS`): Reply's From is exactly that address; the picker takes another listed alias
+    /// (`HEARTH_RF_ALIAS2`) and a typed address at the own domain; a typed foreign one is refused in the suite's
+    /// sentence. Sends only with `HEARTH_RF_SEND=1`, and then only replies to the address the mails came from.
+    func test21_replyFromLive() throws {
+        guard let user, let s = env["HEARTH_RF_STAMP"], !s.isEmpty, let alias = env["HEARTH_RF_ALIAS"], let alias2 = env["HEARTH_RF_ALIAS2"],
+              !alias.isEmpty, !alias2.isEmpty else { throw XCTSkip("no reply-from mails named") }
+        let send = env["HEARTH_RF_SEND"] == "1"
+        let local = String(user.split(separator: "@")[0]), bd = String(user.split(separator: "@")[1])
+        let masked = "replytest-\(s)@\(local).\(bd)"
+        let app = launch()
+        try requireSignedIn(app)
+        tab(app, "Mail")
+        waitForRows(app, ["RF masked \(s)", "RF alias \(s)"])
+        // (1) masked: Reply's From is the address it came to
+        row(app, "RF masked \(s)").tap()
+        XCTAssertTrue(app.buttons["replyButton"].waitForExistence(timeout: 20), describe(app))
+        app.buttons["replyButton"].tap()
+        waitFrom(app, masked)
+        print("RF-PROOF masked reply-from=\(fromValue(app)) to=\(app.textFields["toField"].value as? String ?? "")")
+        sleep(1)
+        shot("94-live-reply-masked")
+        // (2b) a typed one at the own domain, then (3) sent
+        let typed = "typed-\(s)@\(local).\(bd)"
+        print("RF-PROOF typed note=\(useOther(app, typed)) from=\(fromValue(app))")
+        shot("95-live-typed")
+        if send {
+            app.buttons["sendButton"].tap()
+            let gone = NSPredicate(format: "exists == false")
+            expectation(for: gone, evaluatedWith: fromControl(app)); waitForExpectations(timeout: 60)
+            print("RF-PROOF sent from=\(typed)")
+        } else { app.buttons["Cancel"].tap() }
+        backToList(app)
+        sleep(1)
+        // (1) alias: Reply's From is the alias
+        row(app, "RF alias \(s)").tap()
+        XCTAssertTrue(app.buttons["replyButton"].waitForExistence(timeout: 20), describe(app))
+        app.buttons["replyButton"].tap()
+        waitFrom(app, alias)
+        print("RF-PROOF alias reply-from=\(fromValue(app))")
+        sleep(1)
+        shot("96-live-reply-alias")
+        // (4) a foreign one typed: the suite's sentence (nothing goes out)
+        _ = useOther(app, "nobody-\(s)@example.info")
+        app.buttons["sendButton"].tap()
+        let refused = refusal(app, containing: "is not one of your addresses")
+        XCTAssertTrue(refused.waitForExistence(timeout: 30), describe(app))
+        print("RF-PROOF refusal=\(refused.label)")
+        sleep(1)
+        shot("97-live-refused")
+        // (2a) another listed alias from the picker, then (3) sent
+        pickRow(app, alias2, shot: "98-live-picker")
+        print("RF-PROOF picked from=\(fromValue(app))")
+        if send {
+            app.buttons["sendButton"].tap()
+            let gone = NSPredicate(format: "exists == false")
+            expectation(for: gone, evaluatedWith: fromControl(app)); waitForExpectations(timeout: 60)
+            print("RF-PROOF sent from=\(alias2)")
+        } else { app.buttons["Cancel"].tap() }
     }
 
     var domain2: String? { env["HEARTH_DOMAIN2"].flatMap { $0.isEmpty ? nil : $0 } }

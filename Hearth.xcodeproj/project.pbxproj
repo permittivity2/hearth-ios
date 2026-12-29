@@ -30,6 +30,7 @@
 		BA8760233DAFB2AA4BDCB6CB /* DriveView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F45434ED54FCC306E7E2B68 /* DriveView.swift */; };
 		BC0733B346350EEA545E4BDA /* HearthCache in Frameworks */ = {isa = PBXBuildFile; productRef = 4FDDE3AD85245D9989B39487 /* HearthCache */; };
 		BC5F64B5DDA1ACC0D6C5A670 /* MessageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAAF04C260FE4567B0F8AE9D /* MessageView.swift */; };
+		C376A648C784082F7F2F548D /* FromPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2967A748275F6AEA0948B187 /* FromPicker.swift */; };
 		C8D1C5B3DE735F39E74EA795 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 4D691D6F8B9BE09798119578 /* Assets.xcassets */; };
 		DE210DA5F55A4F706BC4104D /* NotesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7876DB9DB245662DE158B90E /* NotesView.swift */; };
 		EC1D0052890633001A16AEB4 /* DemoAccounts.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2D2352DA2CD7B595F79014A /* DemoAccounts.swift */; };
@@ -51,6 +52,7 @@
 /* Begin PBXFileReference section */
 		24FD356D3142A17F4A2D6B3B /* SearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchView.swift; sourceTree = "<group>"; };
 		26DC390E52642030E8D32DB0 /* MailList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailList.swift; sourceTree = "<group>"; };
+		2967A748275F6AEA0948B187 /* FromPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FromPicker.swift; sourceTree = "<group>"; };
 		2C68B2CB734F2493522D640E /* Format.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Format.swift; sourceTree = "<group>"; };
 		39202D271748537F74977627 /* MailRoot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailRoot.swift; sourceTree = "<group>"; };
 		4C3A9B754250A7BEBA720AC2 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
@@ -143,6 +145,7 @@
 			isa = PBXGroup;
 			children = (
 				F67A50026AF720215B5139DA /* ComposeView.swift */,
+				2967A748275F6AEA0948B187 /* FromPicker.swift */,
 				26DC390E52642030E8D32DB0 /* MailList.swift */,
 				39202D271748537F74977627 /* MailRoot.swift */,
 				FB375815F1CDBC50B5448DC7 /* MailStore.swift */,
@@ -379,6 +382,7 @@
 				EC1D0052890633001A16AEB4 /* DemoAccounts.swift in Sources */,
 				BA8760233DAFB2AA4BDCB6CB /* DriveView.swift in Sources */,
 				7B1614ED8630B5487EE74B84 /* Format.swift in Sources */,
+				C376A648C784082F7F2F548D /* FromPicker.swift in Sources */,
 				7B73FCF5CA689EECA65A9577 /* HearthApp.swift in Sources */,
 				9E2C87C8E36D875BD59A9BF0 /* InviteBoxView.swift in Sources */,
 				874101BB30D4CB3DDDDFF819 /* LockView.swift in Sources */,

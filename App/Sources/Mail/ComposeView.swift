@@ -14,6 +14,18 @@ struct ComposeDraft: Identifiable, Hashable {
     var body = ""
     var inReplyTo: String?
     var draftUid: Int64?
+    /// The address it goes out from; nil until the compose knows the account's (`ReplyFrom`).
+    var from: String?
+    /// The person picked the From (or a saved draft carried one): kept as it is, never picked again.
+    var fromChosen = false
+    /// Where the original went (a reply or a forward), for the From it defaults to.
+    var original: Recipients?
+
+    struct Recipients: Hashable { var originalTo, to, cc, deliveredTo: String? }
+
+    static func recipients(of m: MailMessage) -> Recipients {
+        Recipients(originalTo: m.originalTo, to: m.to, cc: m.cc, deliveredTo: m.deliveredTo)
+    }
 
     static func reply(to m: MailMessage) -> ComposeDraft {
         let subject = m.subject ?? ""
@@ -21,13 +33,35 @@ struct ComposeDraft: Identifiable, Hashable {
             to: Addresses.address(m.replyTo) ?? m.fromAddress ?? Addresses.address(m.from) ?? "",
             subject: subject.lowercased().hasPrefix("re:") ? subject : "Re: \(subject)",
             body: "\n\n" + String(localized: "On \(HearthDate.long(m.date)), \(m.from ?? "") wrote:") + "\n" + quote(m.text ?? ""),
-            inReplyTo: m.messageId)
+            inReplyTo: m.messageId, original: recipients(of: m))
+    }
+
+    /// Reply all: the sender, and everyone else the original went to (To and Cc), less the account's own addresses
+    /// (the one it came to goes back as the From).
+    static func replyAll(to m: MailMessage, identities ids: MailIdentities?) -> ComposeDraft {
+        var d = reply(to: m)
+        let r = ReplyFrom.replyAll(sender: d.to, to: m.to, cc: m.cc, identities: ids)
+        d.to = r.to.joined(separator: ", ")
+        d.cc = r.cc.joined(separator: ", ")
+        return d
     }
 
     static func forward(_ m: MailMessage) -> ComposeDraft {
         let subject = m.subject ?? ""
         let head = String(localized: "-------- Forwarded message --------\nFrom: \(m.from ?? "")\nDate: \(HearthDate.long(m.date))\nSubject: \(subject)\nTo: \(m.to ?? "")")
-        return ComposeDraft(subject: subject.lowercased().hasPrefix("fwd:") ? subject : "Fwd: \(subject)", body: "\n\n\(head)\n\n\(m.text ?? "")")
+        return ComposeDraft(subject: subject.lowercased().hasPrefix("fwd:") ? subject : "Fwd: \(subject)", body: "\n\n\(head)\n\n\(m.text ?? "")",
+                            original: recipients(of: m))
+    }
+
+    /// The From it defaults to: for a reply or a forward the address the original was sent to when it is the
+    /// account's, else (and for a new message) the account's own address. A From the person chose stays.
+    mutating func settleFrom(_ ids: MailIdentities?, account: String?) {
+        guard !fromChosen else { return }
+        if let o = original {
+            from = ReplyFrom.pick(originalTo: o.originalTo, to: o.to, cc: o.cc, deliveredTo: o.deliveredTo, identities: ids, fallback: account)
+        } else {
+            from = ids?.default ?? account
+        }
     }
 
     static func quote(_ text: String) -> String {
@@ -45,14 +79,37 @@ struct ComposeView: View {
     @State private var error: String?
     @State private var working = false
     @State private var savedNote: String?
+    @State private var pickingFrom = false
 
     var body: some View {
         NavigationStack {
             Form {
+                // a refusal on top, where it is seen (the suite's sentence as it is: a From not the account's names
+                // what is allowed)
+                if let error { Section { ErrorLine(message: error) }.hearthRow() }
                 Section {
-                    // several accounts attached: say which one it goes out from
-                    if model.accounts.count > 1, let from = model.active?.label {
-                        LabeledContent("From", value: from).accessibilityIdentifier("composeFrom")
+                    // the address it goes out from: a tap opens the account's addresses (and "Use another address")
+                    Button { pickingFrom = true } label: {
+                        HStack {
+                            Text("From").foregroundStyle(Theme.secondaryText)
+                            Spacer()
+                            VStack(alignment: .trailing, spacing: 2) {
+                                Text(draft.from ?? model.active?.address ?? "").lineLimit(1).truncationMode(.middle)
+                                    .foregroundStyle(.primary)
+                                // several accounts attached: say which one it goes out from
+                                if model.accounts.count > 1, let label = model.active?.label {
+                                    Text(label).font(.caption).foregroundStyle(Theme.secondaryText)
+                                }
+                            }
+                            Image(systemName: "chevron.up.chevron.down").font(.caption).foregroundStyle(Theme.secondaryText)
+                        }
+                        .contentShape(Rectangle())
+                        // one element: "From", the address as its value (a Form row's button takes its label's)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(Text("From"))
+                        .accessibilityValue(Text(draft.from ?? model.active?.address ?? ""))
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityIdentifier("composeFrom")
                     }
                     field("To", text: $draft.to, id: "toField")
                     field("Cc", text: $draft.cc, id: "ccField")
@@ -80,7 +137,6 @@ struct ComposeView: View {
                     }
                 }
                 .hearthRow()
-                if let error { ErrorLine(message: error).hearthRow() }
                 if let savedNote { Text(savedNote).font(.footnote).foregroundStyle(Theme.secondaryText).hearthRow() }
             }
             .hearthList()
@@ -116,6 +172,23 @@ struct ComposeView: View {
                     photo = nil
                 }
             }
+            .sheet(isPresented: $pickingFrom) {
+                if let ctx = model.active {
+                    FromPicker(identities: ctx.fromIdentities, accountLabel: model.accounts.count > 1 ? ctx.label : nil,
+                               current: draft.from ?? ctx.address) { chosen in
+                        draft.from = chosen
+                        draft.fromChosen = true
+                        error = nil
+                    }
+                }
+            }
+            .task {
+                // the copy (or the fallback) at once, then the suite's list
+                guard let ctx = model.active else { return }
+                draft.settleFrom(ctx.fromIdentities, account: ctx.address)
+                await model.loadIdentities(ctx)
+                draft.settleFrom(ctx.fromIdentities, account: ctx.address)
+            }
         }
         .interactiveDismissDisabled(working)
     }
@@ -138,7 +211,7 @@ struct ComposeView: View {
 
     private var request: SendMailRequest {
         SendMailRequest(to: Addresses.split(draft.to), cc: Addresses.split(draft.cc), bcc: Addresses.split(draft.bcc),
-                        subject: draft.subject, text: draft.body, inReplyTo: draft.inReplyTo)
+                        subject: draft.subject, text: draft.body, from: draft.from, inReplyTo: draft.inReplyTo)
     }
 
     /// Into the outbox, then out at once when the network allows; offline it waits and goes when the network is back.
@@ -165,7 +238,7 @@ struct ComposeView: View {
         working = true
         defer { working = false }
         do {
-            let r = try await api.draftSave(DraftSaveRequest(uid: draft.draftUid, to: request.to, cc: request.cc, bcc: request.bcc, subject: draft.subject, text: draft.body, inReplyTo: draft.inReplyTo))
+            let r = try await api.draftSave(DraftSaveRequest(uid: draft.draftUid, to: request.to, cc: request.cc, bcc: request.bcc, subject: draft.subject, text: draft.body, from: draft.from, inReplyTo: draft.inReplyTo))
             draft.draftUid = r.uid
             savedNote = String(localized: "Saved in \(r.mailbox ?? "Drafts").")
             error = nil

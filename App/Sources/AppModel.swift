@@ -179,6 +179,26 @@ final class AppModel {
         }
     }
 
+    // MARK: the reply-from identities (`mail-identities`, hearthd 0.117.0)
+
+    /// The addresses the account may write from, asked again when older than five minutes (or `force`); the copy
+    /// stays while offline, and a suite without the ability leaves the fallback (its address and its own domain).
+    func loadIdentities(_ ctx: AccountContext, force: Bool = false) async {
+        guard ctx.index.abilities.isEmpty || ctx.index.has("mail-identities") else { ctx.identities = nil; return }
+        if !force, let t = ctx.identitiesAsked, Date().timeIntervalSince(t) < 300 { return }
+        ctx.identitiesAsked = Date()
+        do {
+            let i = try await ctx.api.mailIdentities()
+            ctx.identities = i
+            ctx.cache.put(Cache.identitiesKey, i)
+        } catch let e as APIError where e.status == 404 {
+            ctx.identities = nil
+            ctx.cache.remove(Cache.identitiesKey)
+        } catch {
+            // offline: the copy stays
+        }
+    }
+
     // MARK: the invite box (`invites`, `invite-send`; the suite's docs/invites.md)
 
     /// The active account's invite box, asked again when older than half a minute (or `force`).

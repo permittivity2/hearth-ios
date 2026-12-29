@@ -129,6 +129,10 @@ public struct MailMessage: Codable, Sendable, Hashable {
     public var cc: String?
     public var bcc: String?
     public var replyTo: String?
+    /// The envelope's recipient as the server recorded it, when the answer carries it (`delivered_to`,
+    /// `original_to`): the reply-from looks there too.
+    public var deliveredTo: String?
+    public var originalTo: String?
     public var subject: String?
     public var date: String?
     public var messageId: String?
@@ -166,9 +170,11 @@ public struct DraftSaveRequest: Codable, Sendable, Hashable {
     public var bcc: [String]
     public var subject: String
     public var text: String
+    /// The address it would go out from (kept with the draft; mail-send checks it).
+    public var from: String?
     public var inReplyTo: String?
-    public init(uid: Int64?, to: [String], cc: [String], bcc: [String], subject: String, text: String, inReplyTo: String?) {
-        self.uid = uid; self.to = to; self.cc = cc; self.bcc = bcc; self.subject = subject; self.text = text; self.inReplyTo = inReplyTo
+    public init(uid: Int64?, to: [String], cc: [String], bcc: [String], subject: String, text: String, from: String? = nil, inReplyTo: String?) {
+        self.uid = uid; self.to = to; self.cc = cc; self.bcc = bcc; self.subject = subject; self.text = text; self.from = from; self.inReplyTo = inReplyTo
     }
 }
 

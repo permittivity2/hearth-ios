@@ -316,7 +316,8 @@ struct MailList: View {
         guard let api = model.api else { return }
         do {
             let m = try await api.mailRead(uid: h.uid, mailbox: mailbox)
-            compose = ComposeDraft(to: m.to ?? "", cc: m.cc ?? "", bcc: m.bcc ?? h.bcc ?? "", subject: m.subject ?? "", body: m.text ?? "", inReplyTo: m.inReplyTo, draftUid: h.uid)
+            compose = ComposeDraft(to: m.to ?? "", cc: m.cc ?? "", bcc: m.bcc ?? h.bcc ?? "", subject: m.subject ?? "", body: m.text ?? "", inReplyTo: m.inReplyTo, draftUid: h.uid,
+                                   from: m.fromAddress ?? Addresses.address(m.from), fromChosen: (m.fromAddress ?? m.from) != nil)
         } catch { self.error = shownMessage(error) }
     }
 }

@@ -29,6 +29,9 @@ final class AccountContext: Identifiable {
     /// The invite box's state (`invites`), nil where the suite has no box; when it was last asked.
     var invites: InviteStatus?
     var invitesAsked: Date?
+    /// The addresses it may write from (`mail-identities`), the copy until the suite answers; when last asked.
+    var identities: MailIdentities?
+    var identitiesAsked: Date?
 
     init(record: AccountRecord, store: SessionStore, endpoints: OAuthEndpoints, cache root: Cache, urlSession: URLSession) {
         id = record.id
@@ -43,6 +46,7 @@ final class AccountContext: Identifiable {
         account = cache.get(Cache.accountKey, as: Account.self)?.value
         if let f = cache.get(Cache.mailboxesKey, as: [Mailbox].self)?.value { mail.folders = f }
         invites = cache.get(Cache.invitesKey, as: InviteStatus.self)?.value
+        identities = cache.get(Cache.identitiesKey, as: MailIdentities.self)?.value
         if mail.folders.isEmpty, let n = cache.get(Cache.inboxUnreadKey, as: Int64.self)?.value { mail.noteInboxUnread(n) }
     }
 
@@ -50,6 +54,12 @@ final class AccountContext: Identifiable {
 
     /// `username@basedomain` (the header's label, the menu's rows, a notification's subtitle).
     var label: String { AccountLabel.address(email: account?.email ?? email, baseDomain: suite.baseDomain) }
+
+    /// The account's address as the suite has it.
+    var address: String? { account?.email ?? email }
+
+    /// The From menu's list: the suite's, else what every Hearth suite allows (its address and its own domain).
+    var fromIdentities: MailIdentities? { identities ?? MailIdentities.fallback(email: address) }
 
     /// INBOX's unread count: the folders' when known, else the poll's.
     var unread: Int { mail.inboxUnread }

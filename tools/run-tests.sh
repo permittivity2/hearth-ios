@@ -12,6 +12,7 @@ TEST_RUNNER_HEARTH_DOMAIN=${HEARTH_DOMAIN:-} TEST_RUNNER_HEARTH_USER=${HEARTH_US
 TEST_RUNNER_HEARTH_PASS_FILE=${HEARTH_PASS_FILE:-} TEST_RUNNER_HEARTH_SHOTS_DIR=${HEARTH_SHOTS_DIR:-} \
 TEST_RUNNER_HEARTH_DOMAIN2=${HEARTH_DOMAIN2:-} TEST_RUNNER_HEARTH_USER2=${HEARTH_USER2:-} TEST_RUNNER_HEARTH_PASS_FILE2=${HEARTH_PASS_FILE2:-} \
 TEST_RUNNER_HEARTH_STAMP=${HEARTH_STAMP:-} TEST_RUNNER_HEARTH_SIGNIN_MODE=${HEARTH_SIGNIN_MODE:-} TEST_RUNNER_HEARTH_INVITE_TO=${HEARTH_INVITE_TO:-} \
+TEST_RUNNER_HEARTH_RF_STAMP=${HEARTH_RF_STAMP:-} TEST_RUNNER_HEARTH_RF_ALIAS=${HEARTH_RF_ALIAS:-} TEST_RUNNER_HEARTH_RF_ALIAS2=${HEARTH_RF_ALIAS2:-} TEST_RUNNER_HEARTH_RF_SEND=${HEARTH_RF_SEND:-} \
 xcodebuild -project Hearth.xcodeproj -scheme Hearth -destination "$dest" -derivedDataPath build \
   -resultBundlePath "$rb" test "$@" 2>&1 | perl -pe 'BEGIN{ $|=1; for my $v (qw(HEARTH_PASS_FILE HEARTH_PASS_FILE2)) { if ($ENV{$v} && open my $f, "<", $ENV{$v}) { my $x = <$f>; chomp $x; next unless length $x; for (my $n = length $x; $n >= 8 || $n == length $x; $n--) { push @p, substr($x, 0, $n) } } } @p = sort { length $b <=> length $a } @p } for my $x (@p) { s/\Q$x\E/********/g }'
 rc=$?

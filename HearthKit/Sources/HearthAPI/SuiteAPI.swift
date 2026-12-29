@@ -25,6 +25,9 @@ public struct SuiteAPI: Sendable {
     }
 
     // MARK: mail
+    /// mail-identities: the addresses the account may write from (hearthd 0.117.0).
+    public func mailIdentities() async throws -> MailIdentities { try await client.get("/api/v1/mail/identities") }
+
     public func mailboxes() async throws -> [Mailbox] { try await client.get("/api/v1/mail/mailboxes", as: MailboxList.self).items }
 
     /// mail-list: the headers of a folder, newest first, `before` the `next` of the previous page; `q` the server's search.
