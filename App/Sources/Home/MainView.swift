@@ -52,11 +52,13 @@ struct MainView: View {
             }
         }
         .tabViewStyle(.sidebarAdaptable)
+        .id(all.joined(separator: ","))
     }
 
     /// An iPhone (and iOS 17): the bar shows the first four of the person's order and More (the rest).
     private var tabs17: some View {
-        TabView(selection: $tab) {
+        let order = self.order
+        return TabView(selection: $tab) {
             ForEach(order, id: \.self) { id in
                 TabCatalog.view(id)
                     .tabItem { Label(TabCatalog.title(id), systemImage: TabCatalog.icon(id)) }
@@ -65,6 +67,8 @@ struct MainView: View {
                     .background(MoreEditHider().frame(width: 0, height: 0))
             }
         }
+        // a new order builds the bar afresh: iOS 26's tab bar controller kept its old order when only moved
+        .id(order.joined(separator: ","))
     }
 }
 

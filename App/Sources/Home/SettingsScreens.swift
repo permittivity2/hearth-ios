@@ -19,7 +19,7 @@ struct TabOrderView: View {
     var body: some View {
         List {
             Section {
-                Button("Back to the standard order") { TabOrder.reset(account: account); load(); changed = false; model.tabOrderTick += 1 }
+                Button("Back to the standard order") { TabOrder.reset(account: account); load(); changed = true }
                     .accessibilityIdentifier("tabOrderReset")
             } footer: { Text("Search, Mail, Chat, Calendar, Drive, Contacts, Notes, then Settings.") }
             .hearthRow()

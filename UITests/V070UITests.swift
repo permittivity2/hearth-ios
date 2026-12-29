@@ -26,10 +26,16 @@ extension HearthUITests {
     /// A confirmation dialog's button: by its identifier, else by its label in a sheet or an alert (an older iOS).
     func confirm(_ app: XCUIApplication, _ id: String, _ label: String) {
         let byId = app.buttons[id].firstMatch
-        if byId.waitForExistence(timeout: 5) { byId.tap(); return }
+        // the alert's buttons take a tap only once it has finished coming in
+        if byId.waitForExistence(timeout: 5) { sleep(1); byId.tap(); return }
         for b in [app.sheets.buttons[label].firstMatch, app.alerts.buttons[label].firstMatch] where b.exists { b.tap(); return }
         shot("fail-confirm-\(id)")
         XCTFail("no \(id)\n\(describe(app))")
+    }
+
+    /// Any text on screen holding `s` (an error line's words: its own identifier is not kept on every iOS).
+    func textShown(_ app: XCUIApplication, _ s: String, timeout: TimeInterval = 10) -> Bool {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", s)).firstMatch.waitForExistence(timeout: timeout)
     }
 
     func allowNotifications() {
@@ -76,7 +82,8 @@ extension HearthUITests {
         if !reset.exists { shot("fail-tab-reset") }
         reset.tap()
         sleep(1)
-        // the bar takes the standard order at once (an older iOS rebuilds the tab and leaves the screen)
+        shot("101b-after-reset")
+        // the bar takes the standard order on the way back
         if element(app, "tabOrderReset").exists { goBack(app) }
         if UIDevice.current.userInterfaceIdiom == .phone { XCTAssertEqual(app.tabBars.buttons.element(boundBy: 0).label, "Search") }
 
@@ -85,6 +92,7 @@ extension HearthUITests {
         XCTAssertTrue(element(app, "blocked-old-deals@annabelle.longname.example.net").waitForExistence(timeout: 10), describe(app))
         let f = app.textFields["blockField"]
         f.tap(); f.typeText("new-1@annabelle.longname.example.net")
+        if app.buttons["Continue"].exists { app.buttons["Continue"].tap() }
         app.buttons["blockButton"].tap()
         XCTAssertTrue(element(app, "blocked-new-1@annabelle.longname.example.net").waitForExistence(timeout: 10), describe(app))
         shot("102-blocked")
@@ -92,8 +100,10 @@ extension HearthUITests {
         confirm(app, "confirmUnblock", "Unblock")
         XCTAssertTrue(waitGone(element(app, "blocked-new-1@annabelle.longname.example.net")), describe(app))
         f.tap(); f.typeText("annabelle.longname@example.net")
+        // a fresh simulator's keyboard shows its "slide to type" tip once, over the form
+        if app.buttons["Continue"].exists { app.buttons["Continue"].tap() }
         app.buttons["blockButton"].tap()
-        XCTAssertTrue(waitLabel(element(app, "blockError"), contains: "cannot be blocked"), describe(app))
+        XCTAssertTrue(textShown(app, "cannot be blocked"), describe(app))
         goBack(app)
 
         // identities: 1,604, a hundred at a time, searched by the suite
@@ -123,7 +133,7 @@ extension HearthUITests {
         for _ in 0..<3 where !(del.exists && del.isHittable) { app.swipeUp() }
         del.tap()
         confirm(app, "confirmDeleteIdentity", "Delete")
-        XCTAssertTrue(waitLabel(element(app, "identityError"), contains: "default identity cannot be removed"), describe(app))
+        XCTAssertTrue(textShown(app, "default identity cannot be removed"), describe(app))
         shot("104-identity-default-refused")
         app.buttons["cancelIdentity"].tap()
         sleep(1)
@@ -131,7 +141,7 @@ extension HearthUITests {
         let em = app.textFields["identityEmail"]; XCTAssertTrue(em.waitForExistence(timeout: 10))
         em.tap(); em.typeText("x@else.org")
         app.buttons["saveIdentity"].tap()
-        XCTAssertTrue(waitLabel(element(app, "identityError"), contains: "is not one of your addresses"), describe(app))
+        XCTAssertTrue(textShown(app, "is not one of your addresses"), describe(app))
         app.buttons["cancelIdentity"].tap()
         sleep(1)
         goBack(app)
