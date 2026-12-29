@@ -85,6 +85,13 @@ enum Files {
 import UniformTypeIdentifiers
 enum UTTypeLookup {
     static func mime(_ ext: String) -> String {
-        UTType(filenameExtension: ext)?.preferredMIMEType ?? "application/octet-stream"
+        // a forwarded message: iOS knows .eml as a type of its own without a MIME type on some versions
+        if ext.lowercased() == "eml" { return "message/rfc822" }
+        return UTType(filenameExtension: ext)?.preferredMIMEType ?? "application/octet-stream"
+    }
+    /// The file extension of a MIME type (`text/html` -> `html`), nil when iOS knows none.
+    static func ext(_ mime: String) -> String? {
+        let base = mime.split(separator: ";").first.map { $0.trimmingCharacters(in: .whitespaces).lowercased() } ?? mime
+        return UTType(mimeType: base)?.preferredFilenameExtension
     }
 }

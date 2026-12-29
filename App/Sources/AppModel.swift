@@ -60,6 +60,16 @@ final class AppModel {
     var swipeLeft: SwipeAction = SwipeAction(stored: UserDefaults.standard.string(forKey: SwipeAction.leftKey), fallback: SwipeAction.defaultLeft) {
         didSet { UserDefaults.standard.set(swipeLeft.rawValue, forKey: SwipeAction.leftKey) }
     }
+    /// 0.10.0: when a mail's remote content loads by itself (Settings > Mail: reading > Remote content), and whether a
+    /// message opens as its HTML or its plain text (Show messages as), for every account on this device.
+    var remotePolicy: RemotePolicy = RemotePolicy(stored: UserDefaults.standard.string(forKey: RemotePolicy.key)) {
+        didSet { UserDefaults.standard.set(remotePolicy.rawValue, forKey: RemotePolicy.key) }
+    }
+    var showAs: ShowAs = ShowAs(stored: UserDefaults.standard.string(forKey: ShowAs.key)) {
+        didSet { UserDefaults.standard.set(showAs.rawValue, forKey: ShowAs.key) }
+    }
+    /// Whether a sender is in the account's contacts, by "<account>|<address>": asked once per address (contacts-list).
+    var contactSenders: [String: Bool] = [:]
     /// Light, dark or as the system is (Settings).
     var appearance: Appearance = Appearance(stored: UserDefaults.standard.string(forKey: Appearance.key)) {
         didSet { UserDefaults.standard.set(appearance.rawValue, forKey: Appearance.key) }
@@ -96,7 +106,8 @@ final class AppModel {
         if args.contains("-HearthResetState") {
             sessionStore.removeAllAccounts()
             rootCache.clearAll()
-            for k in ["lockEnabled", "notifyNewMail", Appearance.key, SignInMode.key, Self.activeKey, SwipeAction.rightKey, SwipeAction.leftKey] { UserDefaults.standard.removeObject(forKey: k) }
+            for k in ["lockEnabled", "notifyNewMail", Appearance.key, SignInMode.key, Self.activeKey, SwipeAction.rightKey, SwipeAction.leftKey, RemotePolicy.key, ShowAs.key] { UserDefaults.standard.removeObject(forKey: k) }
+            remotePolicy = .default; showAs = .html
             swipeRight = SwipeAction.defaultRight; swipeLeft = SwipeAction.defaultLeft
             for k in UserDefaults.standard.dictionaryRepresentation().keys where k.hasPrefix("tabOrder:") || k.hasPrefix("mailFilter:") || k.hasPrefix("attachmentFolder:") || k.hasPrefix("remoteImages:") { UserDefaults.standard.removeObject(forKey: k) }
             try? FileManager.default.removeItem(at: LocalContactsStore.defaultFolder)
@@ -112,6 +123,12 @@ final class AppModel {
             var i = c.get(Cache.indexKey, as: AbilityIndex.self)?.value ?? AbilityIndex()
             let replaced = Set(["calendar-add"] + DemoSuiteProtocol.abilities080.map(\.id))
             i.abilities = i.abilities.filter { !replaced.contains($0.id) } + DemoSuiteProtocol.abilities + DemoSuiteProtocol.abilities080
+            // `-HearthDemo0100`: 0.10.0's entire email (hearthd 0.126.0) and the Amazon mail with its remote content
+            if args.contains("-HearthDemo0100") {
+                DemoSuiteProtocol.v0100 = true
+                let newer = Set(DemoSuiteProtocol.abilities0100.map(\.id))
+                i.abilities = i.abilities.filter { !newer.contains($0.id) } + DemoSuiteProtocol.abilities0100
+            }
             // `-HearthDemo090`: 0.9.0's suite fields (hearthd 0.124.0) and mail moves answered with their new UID
             if args.contains("-HearthDemo090") {
                 DemoSuiteProtocol.v090 = true
@@ -130,6 +147,11 @@ final class AppModel {
         if let i = args.firstIndex(of: "-HearthSignInMode"), i + 1 < args.count, let m = SignInMode(rawValue: args[i + 1]) {
             UserDefaults.standard.set(m.rawValue, forKey: SignInMode.key)
         }
+        if let i = args.firstIndex(of: "-HearthRemotePolicy"), i + 1 < args.count, let p = RemotePolicy(rawValue: args[i + 1]) {
+            UserDefaults.standard.set(p.rawValue, forKey: RemotePolicy.key)
+        }
+        remotePolicy = RemotePolicy(stored: UserDefaults.standard.string(forKey: RemotePolicy.key))
+        showAs = ShowAs(stored: UserDefaults.standard.string(forKey: ShowAs.key))
         appearance = Appearance(stored: UserDefaults.standard.string(forKey: Appearance.key))
         signInMode = SignInMode(stored: UserDefaults.standard.string(forKey: SignInMode.key))
         monitor.pathUpdateHandler = { [weak self] path in

@@ -159,6 +159,13 @@ public struct MailMessage: Codable, Sendable, Hashable {
     /// The HTML was cut at 1 MiB of characters.
     public var htmlTruncated: LooseBool?
     public var attachments: [MailAttachment]?
+    /// The message's size in bytes, as the server keeps it.
+    public var size: Int64?
+    /// hearthd 0.126.0: the header section as received (folded lines kept, LF line ends), the same as `[{name, value}]`
+    /// unfolded and decoded, and every MIME part (`MailPart`). nil from an older suite.
+    public var headers: String?
+    public var headersList: [MailHeaderField]?
+    public var parts: [MailPart]?
     /// The attachments a person sees as files: every part but the images the HTML shows -- by the suite's one rule,
     /// `inline` with a `content_id` (hearthd 0.124.0: also a part marked attachment that the HTML references by `cid:`).
     /// A message shown as text only (no HTML) lists every part.

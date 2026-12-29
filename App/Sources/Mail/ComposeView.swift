@@ -20,6 +20,8 @@ struct ComposeDraft: Identifiable, Hashable {
     var fromChosen = false
     /// Where the original went (a reply or a forward), for the From it defaults to.
     var original: Recipients?
+    /// Files attached from the start (Forward as attachment: the message's .eml).
+    var files: [URL] = []
 
     /// `replyFrom`: the suite's own answer (mail-read's `reply_from`, hearthd 0.120.0), the default when present.
     struct Recipients: Hashable { var originalTo, to, cc, deliveredTo: String?; var replyFrom: String? = nil }
@@ -185,6 +187,9 @@ struct ComposeView: View {
                         error = nil
                     }
                 }
+            }
+            .onAppear {
+                if files.isEmpty && !draft.files.isEmpty { files = draft.files; draft.files = [] }
             }
             .task {
                 // the copy (or the fallback) at once, then the suite's list

@@ -91,13 +91,15 @@ extension HearthUITests {
         // (a row with no swipe action takes the simulator's quick swipe as a tap: the message may be open)
         if isPhone && messageOpen(app) { goBack(app) }
         XCTAssertTrue(r.waitForExistence(timeout: 5), describe(app))
-        // the images bar: "Always show images" / "from <sender>"
+        // the remote content bar's menu (0.10.0, Roundcube's words): "Always allow from <sender>"
         row(app, "Lunch on Friday?").tap()
         XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 20), "subject: \(element(app, "messageSubject").label) " + describe(app))
-        let always = app.buttons["alwaysImagesButton"].firstMatch
-        XCTAssertTrue(always.waitForExistence(timeout: 15), describe(app))
-        XCTAssertTrue(always.label.contains("Always show images"), always.label)
-        XCTAssertTrue(always.label.contains("from sender2@example.net"), always.label)
+        let menu = app.buttons["remoteAllowMenu"].firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 15), describe(app))
+        menu.tap()
+        let always = menuItem(app, "remoteAllowAlways", "Always allow from sender2@example.net")
+        XCTAssertTrue(always.waitForExistence(timeout: 5), describe(app))
+        XCTAssertTrue(always.label.contains("Always allow from sender2@example.net"), always.label)
         shot("412-always-show-images")
     }
 

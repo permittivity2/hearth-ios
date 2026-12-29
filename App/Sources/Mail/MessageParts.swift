@@ -5,17 +5,18 @@ import HearthCache
 
 // MARK: HTML mail in a sandbox
 
-/// A message's HTML (`HTMLMail.document`): JavaScript off, a page with no storage, remote content refused by the
-/// document's own policy until the person loads it, `cid:` images fetched by the app (`hearth-cid:`), every link
-/// tapped handed to the app (the suite's own in the app, the rest to the browser), never followed in the view. The
-/// view is as tall as the mail and scrolls with the message.
+/// A message's HTML, prepared by `HTMLMail.prepare` (0.10.0, Roundcube's way): JavaScript off, a page with no storage,
+/// remote content held back by the rewriting, the document's own policy AND a content rule list blocking every load
+/// that would leave the device until the person allows it; `cid:` images fetched by the app (`hearth-cid:`), every link
+/// tapped handed to the app, never followed in the view. The view is as tall as the mail and scrolls with the message.
+/// With `-HearthCountRemote` (the UI tests) it reports how many network requests the page made (`onRemoteCount`).
 struct HTMLMailView: UIViewRepresentable {
-    let html: String
+    let document: String
     let allowRemote: Bool
-    let dark: Bool
     /// The bytes and type of an inline image by its Content-ID.
     let inline: @MainActor (String) async -> (Data, String)?
     let onLink: @MainActor (URL) -> Void
+    var onRemoteCount: (@MainActor (Int) -> Void)? = nil
     @Binding var height: CGFloat
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -26,6 +27,8 @@ struct HTMLMailView: UIViewRepresentable {
         config.websiteDataStore = .nonPersistent()
         config.setURLSchemeHandler(context.coordinator.cid, forURLScheme: HTMLMail.cidScheme)
         config.dataDetectorTypes = []
+        config.allowsInlineMediaPlayback = false
+        config.mediaTypesRequiringUserActionForPlayback = .all
         let w = WKWebView(frame: CGRect(x: 0, y: 0, width: 320, height: 10), configuration: config)
         w.isOpaque = false
         w.backgroundColor = .clear
@@ -40,11 +43,10 @@ struct HTMLMailView: UIViewRepresentable {
 
     func updateUIView(_ w: WKWebView, context: Context) {
         context.coordinator.parent = self
-        let key = "\(allowRemote)|\(dark)|\(html.count)|\(html.hashValue)"
+        let key = "\(allowRemote)|\(document.count)|\(document.hashValue)"
         guard context.coordinator.loadedKey != key else { return }
         context.coordinator.loadedKey = key
-        context.coordinator.loading = true
-        w.loadHTMLString(HTMLMail.document(html, allowRemote: allowRemote, dark: dark), baseURL: nil)
+        context.coordinator.load(w, document, block: !allowRemote, key: key)
     }
 
     static func dismantleUIView(_ w: WKWebView, coordinator: Coordinator) {
@@ -64,6 +66,18 @@ struct HTMLMailView: UIViewRepresentable {
             self.parent = parent
             let fetch = parent.inline
             cid = CidSchemeHandler(fetch: fetch)
+        }
+
+        /// The rule list on (blocked) or off (allowed) BEFORE the document loads, then the document.
+        func load(_ w: WKWebView, _ document: String, block: Bool, key: String) {
+            Task { @MainActor in
+                let ucc = w.configuration.userContentController
+                ucc.removeAllContentRuleLists()
+                if block, let rules = await MailRules.get() { ucc.add(rules) }
+                guard loadedKey == key else { return }   // a newer document came meanwhile
+                loading = true
+                w.loadHTMLString(document, baseURL: nil)
+            }
         }
 
         func observe(_ w: WKWebView) {
@@ -98,6 +112,15 @@ struct HTMLMailView: UIViewRepresentable {
             // the page's height (scripts of the app's own run with the page's scripts off)
             webView.evaluateJavaScript("Math.max(document.body.scrollHeight, document.documentElement.scrollHeight)") { [weak self] v, _ in
                 if let n = v as? NSNumber { Task { @MainActor in self?.grow(to: CGFloat(n.doubleValue)) } }
+            }
+            guard parent.onRemoteCount != nil else { return }
+            // what the page asked of the network: now, and again once late loads (fonts, backgrounds) had their time
+            for delay in [0.3, 2.5, 6.0] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak webView] in
+                    webView?.evaluateJavaScript(HTMLMail.countRemoteScript) { v, _ in
+                        if let n = v as? NSNumber { Task { @MainActor in self?.parent.onRemoteCount?(n.intValue) } }
+                    }
+                }
             }
         }
     }

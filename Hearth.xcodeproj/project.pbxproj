@@ -13,6 +13,7 @@
 		05FE41F8960F9A529988A835 /* DemoSuite090.swift in Sources */ = {isa = PBXBuildFile; fileRef = 995DDF526AB10DC5B1D83847 /* DemoSuite090.swift */; };
 		0C26085FD4CA2EB79B63FF32 /* SettingsScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BD57D4FF22A43E12820ADB8 /* SettingsScreens.swift */; };
 		1482A27D88F57EDA31F182C3 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 5FA859F92C601883116773BC /* Localizable.xcstrings */; };
+		18357955EE0F004C2D03330A /* RemoteContentViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2BF63BB77B79828ECF6228E /* RemoteContentViews.swift */; };
 		1F62D653F8A5232B7179E622 /* V080UITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FE44ACBB5E26D942DECF54B /* V080UITests.swift */; };
 		2433AB7452F6BE6D179D0DCD /* HearthAuth in Frameworks */ = {isa = PBXBuildFile; productRef = 359CD04DFF58543C70EE8C3C /* HearthAuth */; };
 		26376D8515A89F48906CAA76 /* FooterSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = E89F6C180E5CB5FCA9E69A04 /* FooterSheets.swift */; };
@@ -20,10 +21,12 @@
 		292B74C678DD71B0E177F44E /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C3A9B754250A7BEBA720AC2 /* OnboardingView.swift */; };
 		355601A06398DB73AEDDB03E /* MainView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2904CEAA36DE2D01E444EF7 /* MainView.swift */; };
 		35D316DC958DB81D5C6E8C47 /* SearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24FD356D3142A17F4A2D6B3B /* SearchView.swift */; };
+		36807854D4C07B188A883911 /* DemoSuite0100.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13F298A391F2A01810D9FD42 /* DemoSuite0100.swift */; };
 		4991AA080875960C2EF7C767 /* HearthUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D403D0F42E0D963FF53490CE /* HearthUITests.swift */; };
 		4E163E599D209277B81CFFC0 /* DemoSuite080.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18342ABCA821A2E749981FB0 /* DemoSuite080.swift */; };
 		518DD81C0305672DA4623E68 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57ABB77CC3ECEBA93287F515 /* Theme.swift */; };
 		545A81A3D90CCF8B914A7922 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 914EB7B564FE660244F30965 /* AppModel.swift */; };
+		562F66FE432E9E2EB6656E4A /* amazon-shipped.html in Resources */ = {isa = PBXBuildFile; fileRef = 39ED613E558CF1472CECE47D /* amazon-shipped.html */; };
 		58D0B028ED486ABB62427167 /* MailRoot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39202D271748537F74977627 /* MailRoot.swift */; };
 		597068DD9C1EA52A5AB6856F /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CEBC07916EE4391A079A26A /* SettingsView.swift */; };
 		5F4F62940B29E832F7A1514F /* QRScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DBFD4D2D2679885CAEECABD /* QRScanner.swift */; };
@@ -43,8 +46,10 @@
 		9E2C87C8E36D875BD59A9BF0 /* InviteBoxView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C37BA733BD42384EBCE3BA10 /* InviteBoxView.swift */; };
 		9EB1B4C8F686BBCD91FE337F /* ContactsSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 236C2C65DF049B9318B36F04 /* ContactsSync.swift */; };
 		AB391F49F95AAF101816D808 /* ComposeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F67A50026AF720215B5139DA /* ComposeView.swift */; };
+		AF8888AC38D2FADF7324F9BE /* amazon-shipped.eml in Resources */ = {isa = PBXBuildFile; fileRef = 6F1DA41F3A3E1124CC2CF354 /* amazon-shipped.eml */; };
 		BA8760233DAFB2AA4BDCB6CB /* DriveView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F45434ED54FCC306E7E2B68 /* DriveView.swift */; };
 		BB0084745EF164B55A575712 /* V070UITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CE5C973220AF60294E6BEB9 /* V070UITests.swift */; };
+		BB6F9E8F6F01F2DB0965DCB0 /* V0100UITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8139F09655CCD915CDF10037 /* V0100UITests.swift */; };
 		BC0733B346350EEA545E4BDA /* HearthCache in Frameworks */ = {isa = PBXBuildFile; productRef = 4FDDE3AD85245D9989B39487 /* HearthCache */; };
 		BC5F64B5DDA1ACC0D6C5A670 /* MessageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAAF04C260FE4567B0F8AE9D /* MessageView.swift */; };
 		C376A648C784082F7F2F548D /* FromPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2967A748275F6AEA0948B187 /* FromPicker.swift */; };
@@ -72,6 +77,7 @@
 
 /* Begin PBXFileReference section */
 		10E7682D1E5AD9D64457775A /* V090UITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = V090UITests.swift; sourceTree = "<group>"; };
+		13F298A391F2A01810D9FD42 /* DemoSuite0100.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoSuite0100.swift; sourceTree = "<group>"; };
 		18342ABCA821A2E749981FB0 /* DemoSuite080.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoSuite080.swift; sourceTree = "<group>"; };
 		1FB1487E9654ACEE00A5A333 /* ContactDetail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactDetail.swift; sourceTree = "<group>"; };
 		21C37085E5BD21ED7DA69299 /* DemoAddressBook.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoAddressBook.swift; sourceTree = "<group>"; };
@@ -81,6 +87,7 @@
 		2967A748275F6AEA0948B187 /* FromPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FromPicker.swift; sourceTree = "<group>"; };
 		2C68B2CB734F2493522D640E /* Format.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Format.swift; sourceTree = "<group>"; };
 		39202D271748537F74977627 /* MailRoot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailRoot.swift; sourceTree = "<group>"; };
+		39ED613E558CF1472CECE47D /* amazon-shipped.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = "amazon-shipped.html"; sourceTree = "<group>"; };
 		3EEF1A580884A2CF54CB45FC /* CalendarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarView.swift; sourceTree = "<group>"; };
 		483CC9A266FB7E06F53F7EBE /* CalendarModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarModel.swift; sourceTree = "<group>"; };
 		4C3A9B754250A7BEBA720AC2 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
@@ -92,10 +99,12 @@
 		6BD57D4FF22A43E12820ADB8 /* SettingsScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsScreens.swift; sourceTree = "<group>"; };
 		6CE5C973220AF60294E6BEB9 /* V070UITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = V070UITests.swift; sourceTree = "<group>"; };
 		6CEBC07916EE4391A079A26A /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		6F1DA41F3A3E1124CC2CF354 /* amazon-shipped.eml */ = {isa = PBXFileReference; path = "amazon-shipped.eml"; sourceTree = "<group>"; };
 		6FE44ACBB5E26D942DECF54B /* V080UITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = V080UITests.swift; sourceTree = "<group>"; };
 		76F8EA2AA195389D2D52AEB8 /* PhoneContacts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneContacts.swift; sourceTree = "<group>"; };
 		776AC54A32E0F686413CA9D9 /* ContactsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactsView.swift; sourceTree = "<group>"; };
 		7876DB9DB245662DE158B90E /* NotesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotesView.swift; sourceTree = "<group>"; };
+		8139F09655CCD915CDF10037 /* V0100UITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = V0100UITests.swift; sourceTree = "<group>"; };
 		8309E4AA67DB1F49885B76E3 /* AccountSwitcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountSwitcher.swift; sourceTree = "<group>"; };
 		83E0F1639918063126F2E303 /* ChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatView.swift; sourceTree = "<group>"; };
 		914EB7B564FE660244F30965 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
@@ -106,6 +115,7 @@
 		9FCD2542988F789452B3A55B /* Hearth.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Hearth.xcconfig; sourceTree = "<group>"; };
 		AB1C95E4F424BB1F882EE0B7 /* LockView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LockView.swift; sourceTree = "<group>"; };
 		AF0A4D9DE9713A822C68928A /* Invitations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Invitations.swift; sourceTree = "<group>"; };
+		B2BF63BB77B79828ECF6228E /* RemoteContentViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteContentViews.swift; sourceTree = "<group>"; };
 		B2D2352DA2CD7B595F79014A /* DemoAccounts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoAccounts.swift; sourceTree = "<group>"; };
 		B3631282D72A4301429750E1 /* EventDetail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventDetail.swift; sourceTree = "<group>"; };
 		BBB415D370BC05F3121EA073 /* Hearth.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Hearth.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -147,6 +157,7 @@
 				6CE5C973220AF60294E6BEB9 /* V070UITests.swift */,
 				6FE44ACBB5E26D942DECF54B /* V080UITests.swift */,
 				10E7682D1E5AD9D64457775A /* V090UITests.swift */,
+				8139F09655CCD915CDF10037 /* V0100UITests.swift */,
 			);
 			path = UITests;
 			sourceTree = "<group>";
@@ -156,6 +167,7 @@
 			children = (
 				4D691D6F8B9BE09798119578 /* Assets.xcassets */,
 				5FA859F92C601883116773BC /* Localizable.xcstrings */,
+				D1570CACA454F818B7DF10F8 /* Demo */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -199,6 +211,7 @@
 				FB375815F1CDBC50B5448DC7 /* MailStore.swift */,
 				E3AB9E0D3EC897162538D105 /* MessageParts.swift */,
 				EAAF04C260FE4567B0F8AE9D /* MessageView.swift */,
+				B2BF63BB77B79828ECF6228E /* RemoteContentViews.swift */,
 			);
 			path = Mail;
 			sourceTree = "<group>";
@@ -212,6 +225,7 @@
 				F2F63FBE36A4B4539650D851 /* DemoSuite.swift */,
 				18342ABCA821A2E749981FB0 /* DemoSuite080.swift */,
 				995DDF526AB10DC5B1D83847 /* DemoSuite090.swift */,
+				13F298A391F2A01810D9FD42 /* DemoSuite0100.swift */,
 			);
 			path = Accounts;
 			sourceTree = "<group>";
@@ -318,6 +332,15 @@
 				7876DB9DB245662DE158B90E /* NotesView.swift */,
 			);
 			path = Notes;
+			sourceTree = "<group>";
+		};
+		D1570CACA454F818B7DF10F8 /* Demo */ = {
+			isa = PBXGroup;
+			children = (
+				6F1DA41F3A3E1124CC2CF354 /* amazon-shipped.eml */,
+				39ED613E558CF1472CECE47D /* amazon-shipped.html */,
+			);
+			path = Demo;
 			sourceTree = "<group>";
 		};
 		D8FD7E3F75C6C5DCF9C19D0C /* Onboarding */ = {
@@ -434,6 +457,8 @@
 			files = (
 				C8D1C5B3DE735F39E74EA795 /* Assets.xcassets in Resources */,
 				1482A27D88F57EDA31F182C3 /* Localizable.xcstrings in Resources */,
+				AF8888AC38D2FADF7324F9BE /* amazon-shipped.eml in Resources */,
+				562F66FE432E9E2EB6656E4A /* amazon-shipped.html in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -446,6 +471,7 @@
 			files = (
 				89FFB4403028C0E7F0FEBD54 /* ContactsCalendarUITests.swift in Sources */,
 				4991AA080875960C2EF7C767 /* HearthUITests.swift in Sources */,
+				BB6F9E8F6F01F2DB0965DCB0 /* V0100UITests.swift in Sources */,
 				BB0084745EF164B55A575712 /* V070UITests.swift in Sources */,
 				1F62D653F8A5232B7179E622 /* V080UITests.swift in Sources */,
 				02B7697A939B10B334242295 /* V090UITests.swift in Sources */,
@@ -470,6 +496,7 @@
 				EC1D0052890633001A16AEB4 /* DemoAccounts.swift in Sources */,
 				807849424D60D16D025FFBA8 /* DemoAddressBook.swift in Sources */,
 				0331EC5A899F3F0D7A672CD5 /* DemoSuite.swift in Sources */,
+				36807854D4C07B188A883911 /* DemoSuite0100.swift in Sources */,
 				4E163E599D209277B81CFFC0 /* DemoSuite080.swift in Sources */,
 				05FE41F8960F9A529988A835 /* DemoSuite090.swift in Sources */,
 				BA8760233DAFB2AA4BDCB6CB /* DriveView.swift in Sources */,
@@ -493,6 +520,7 @@
 				292B74C678DD71B0E177F44E /* OnboardingView.swift in Sources */,
 				E2722A3DC992FE5D0F1B4A84 /* PhoneContacts.swift in Sources */,
 				5F4F62940B29E832F7A1514F /* QRScanner.swift in Sources */,
+				18357955EE0F004C2D03330A /* RemoteContentViews.swift in Sources */,
 				35D316DC958DB81D5C6E8C47 /* SearchView.swift in Sources */,
 				0C26085FD4CA2EB79B63FF32 /* SettingsScreens.swift in Sources */,
 				597068DD9C1EA52A5AB6856F /* SettingsView.swift in Sources */,

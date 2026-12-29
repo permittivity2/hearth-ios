@@ -15,6 +15,6 @@ let package = Package(
         .target(name: "HearthAPI"),
         .target(name: "HearthAuth", dependencies: ["HearthAPI"]),
         .target(name: "HearthCache", dependencies: ["HearthAPI"]),
-        .testTarget(name: "HearthKitTests", dependencies: ["HearthAPI", "HearthAuth", "HearthCache"]),
+        .testTarget(name: "HearthKitTests", dependencies: ["HearthAPI", "HearthAuth", "HearthCache"], resources: [.copy("Fixtures")]),
     ]
 )

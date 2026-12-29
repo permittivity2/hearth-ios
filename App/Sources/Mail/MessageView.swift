@@ -23,8 +23,19 @@ struct MessageView: View {
     @State private var footer: FooterSheet?
     /// 0.8.0: the HTML's height, images loaded for this message, the text shown instead of the HTML.
     @State private var htmlHeight: CGFloat = 60
-    @State private var remoteLoaded = false
-    @State private var plain = false
+    /// 0.10.0: remote content allowed for this opening (Allow / Allow once), the sender found in the contacts (Remote
+    /// content: From my contacts), the HTML prepared for the web view and whether it was prepared allowed.
+    @State private var allowedOnce = false
+    @State private var contactOK = false
+    @State private var prepared: Prepared?
+    /// The text instead of the HTML for this message (nil: Settings' "Show messages as").
+    @State private var plain: Bool?
+    @State private var showDetails = false
+    @State private var showHeaders = false
+    @State private var showSource = false
+    @State private var linkCheck: LinkCheck.Checked?
+    @State private var remoteCount: Int?
+    @State private var working: String?
     @State private var saver = AttachmentSaver()
     @State private var sharing: Shareable?
     @State private var inlineCache: [String: (Data, String)] = [:]
@@ -42,10 +53,27 @@ struct MessageView: View {
                         if let to = m.to { Text("To \(to)").font(.caption).foregroundStyle(Theme.secondaryText) }
                         if let cc = m.cc, !cc.isEmpty { Text("Cc \(cc)").font(.caption).foregroundStyle(Theme.secondaryText) }
                         Text(HearthDate.long(m.date)).font(.caption).foregroundStyle(Theme.secondaryText)
+                        // Roundcube's links under the sender: Details, Headers, Plain text / HTML
+                        HStack(spacing: 18) {
+                            Button(showDetails ? "Hide details" : "Details") { showDetails.toggle() }
+                                .accessibilityIdentifier("detailsLink")
+                            Button("Headers") { showHeaders = true }
+                                .accessibilityIdentifier("headersLink")
+                            if m.html?.isEmpty == false {
+                                Button(showsPlain ? "HTML" : "Plain text") { plain = !showsPlain }
+                                    .accessibilityIdentifier("plainLink")
+                            }
+                        }
+                        .font(.footnote.weight(.medium))
+                        .buttonStyle(.borderless)
+                        .tint(Theme.tint)
+                        .padding(.top, 2)
+                        if showDetails { MessageDetails(m: m) }
                     }
                     if let error { ErrorLine(message: error) }
+                    if let working { HStack { ProgressView(); Text(working).font(.footnote) }.accessibilityIdentifier("messageWorking") }
                     if !m.fileAttachments.isEmpty { attachments(m) }
-                    if let html = m.html, !html.isEmpty, !plain {
+                    if let html = m.html, !html.isEmpty, !showsPlain {
                         htmlBody(m, html)
                     } else {
                         // links tappable: the suite's own (the block link, add to calendar) open in the app, others the browser
@@ -87,10 +115,21 @@ struct MessageView: View {
                         }
                         Button { moving = true } label: { Label("Move", systemImage: "folder") }
                         if m.html?.isEmpty == false {
-                            Button { plain.toggle() } label: {
-                                Label(plain ? "Show as formatted" : "Show as plain text", systemImage: plain ? "doc.richtext" : "text.alignleft")
+                            Button { plain = !showsPlain } label: {
+                                Label(showsPlain ? "Show as formatted" : "Show as plain text", systemImage: showsPlain ? "doc.richtext" : "text.alignleft")
                             }
                             .accessibilityIdentifier("plainToggle")
+                        }
+                        // the entire email (hearthd 0.126.0's mail-raw): the source, the .eml, forwarded whole
+                        if model.index.hasMailRaw {
+                            Button { showSource = true } label: { Label("View source", systemImage: "chevron.left.forwardslash.chevron.right") }
+                                .accessibilityIdentifier("viewSourceButton")
+                            Button { Task { await shareEml(m) } } label: { Label("Save as .eml", systemImage: "square.and.arrow.down") }
+                                .accessibilityIdentifier("saveEmlButton")
+                            if model.index.mailSendTakesFiles {
+                                Button { Task { await forwardAsAttachment(m) } } label: { Label("Forward as attachment", systemImage: "paperclip") }
+                                    .accessibilityIdentifier("forwardAsAttachmentButton")
+                            }
                         }
                         Button(role: .destructive) { Task { await trash() } } label: { Label("Trash", systemImage: "trash") }
                     } label: { Image(systemName: "ellipsis.circle") }
@@ -114,6 +153,9 @@ struct MessageView: View {
             case .web: SafariSheet(url: f.url).ignoresSafeArea()
             }
         }
+        .sheet(item: $linkCheck) { LinkCheckSheet(checked: $0) }
+        .sheet(isPresented: $showHeaders) { if let m = message { HeadersSheet(message: m, mailbox: mailbox) } }
+        .sheet(isPresented: $showSource) { if let m = message { SourceSheet(message: m, mailbox: mailbox) } }
         .confirmationDialog("Move to", isPresented: $moving) {
             ForEach(folders.filter { $0.name != mailbox }, id: \.name) { f in
                 Button(f.name) { Task { await move(to: f.name) } }
@@ -141,9 +183,39 @@ struct MessageView: View {
         case .calendar: footer = FooterSheet(kind: .calendar, url: url, message: m)
         case .suite(let u): footer = FooterSheet(kind: .web, url: u, message: m)
         case .mail(let to): compose = ComposeDraft(to: to)
-        case .external: return .systemAction
+        case .external:
+            // a web link that leaves the suite: its real host and the address without its tracking first
+            guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return .systemAction }
+            linkCheck = LinkCheck.check(url.absoluteString)
         }
         return .handled
+    }
+
+    /// The text (Settings' "Show messages as", or this message's switch).
+    private var showsPlain: Bool { plain ?? (model.showAs == .text) }
+
+    /// The message as an .eml through the share sheet (Save to Files, AirDrop, another mail program).
+    private func shareEml(_ m: MailMessage) async {
+        guard let api = model.api else { return }
+        working = String(localized: "Getting the message")
+        defer { working = nil }
+        do { sharing = Shareable(items: [try await RawMessage.fetch(api: api, message: m, mailbox: mailbox)]) }
+        catch { self.error = shownMessage(error) }
+    }
+
+    /// Forward as attachment: the message as received (mail-raw) as a file of a new message, `<subject>.eml`,
+    /// message/rfc822.
+    private func forwardAsAttachment(_ m: MailMessage) async {
+        guard let api = model.api else { return }
+        working = String(localized: "Getting the message")
+        defer { working = nil }
+        do {
+            let url = try await RawMessage.fetch(api: api, message: m, mailbox: mailbox)
+            var d = ComposeDraft.forward(m)
+            d.body = ""
+            d.files = [url]
+            compose = d
+        } catch { self.error = shownMessage(error) }
     }
 
     /// The attachments a person sees as files (not the images the HTML shows): Open (Quick Look), Download (iOS's
@@ -198,48 +270,71 @@ struct MessageView: View {
         .card()
     }
 
-    /// The HTML, sandboxed (`HTMLMailView`); "Load images" when it asks for anything from the internet.
-    @ViewBuilder private func htmlBody(_ m: MailMessage, _ html: String) -> some View {
+    /// The HTML the way Roundcube shows it (0.10.0): prepared by `HTMLMail.prepare`; when the mail's remote content
+    /// is blocked, the amber bar with Allow and Always allow from <sender>. Remote content loads by itself as Settings'
+    /// "Remote content" says (never / from my contacts / from trusted senders / always).
+    private func htmlBody(_ m: MailMessage, _ html: String) -> some View {
         let sender = HTMLMail.senderKey(m)
         let account = model.active?.id ?? "-"
-        let allowed = remoteLoaded || RemoteImages.allowed(sender, account: account)
-        if !allowed && HTMLMail.hasRemoteContent(html) {
-            VStack(alignment: .leading, spacing: 8) {
-                Label("Images from the internet are not shown (a sender may learn you opened the mail).", systemImage: "photo.badge.exclamationmark")
-                    .font(.footnote).foregroundStyle(Theme.secondaryText)
-                    .accessibilityIdentifier("remoteImagesBar")
-                HStack(spacing: 16) {
-                    Button("Load images") { remoteLoaded = true }.accessibilityIdentifier("loadImagesButton")
-                    if let sender {
-                        // the wording of Hearth for Android 0.11.0: two lines, the sender wrapping under it
-                        Button { RemoteImages.allow(sender, account: account); remoteLoaded = true } label: {
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text("Always show images").lineLimit(1)
-                                Text("from \(sender)").font(.caption2).lineLimit(2).truncationMode(.middle)
-                            }
-                            .multilineTextAlignment(.leading)
-                        }
-                        .accessibilityIdentifier("alwaysImagesButton")
-                    }
-                }
-                .font(.footnote.weight(.semibold))
-                .buttonStyle(.borderless)
+        let trusted = RemoteImages.allowed(sender, account: account)
+        let allowed = allowedOnce || contactOK || RemoteContent.allowedWithoutContacts(model.remotePolicy, trusted: trusted)
+        let dark = scheme == .dark
+        var counter: (@MainActor (Int) -> Void)? = nil
+        if Self.countsRemote { counter = { @MainActor n in remoteCount = n } }
+        let prepKey = "\(allowed)|\(dark)|\(html.count)|\(html.hashValue)"
+        let contactKey = "\(m.uid)|\(model.remotePolicy.rawValue)"
+        let policy = model.remotePolicy
+        return VStack(alignment: .leading, spacing: 10) {
+            if let p = prepared, p.mail.blocked, !p.allowed {
+                RemoteContentBanner(sender: sender, allowOnce: { allowedOnce = true }, allowAlways: { s in
+                    RemoteImages.allow(s, account: account)
+                    allowedOnce = true
+                })
             }
-            .card()
+            if let p = prepared {
+                HTMLMailView(document: p.mail.html, allowRemote: p.allowed,
+                             inline: { cid in await inlineImage(cid, m) },
+                             onLink: { url in _ = handle(url, in: m) },
+                             onRemoteCount: counter,
+                             height: $htmlHeight)
+                    .frame(height: max(htmlHeight, 40))
+                    .frame(maxWidth: .infinity)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+            } else {
+                ProgressView().frame(maxWidth: .infinity).padding(20)
+            }
+            if Self.countsRemote {
+                Text("Network requests: \(remoteCount.map(String.init) ?? "-")").font(.caption2).foregroundStyle(Theme.secondaryText)
+                    .accessibilityIdentifier("remoteRequestCount")
+                Text("Blocking rules \(MailRules.state)").font(.caption2).foregroundStyle(Theme.secondaryText)
+                    .accessibilityIdentifier("remoteRulesState")
+            }
+            if m.htmlTruncated?.wrappedValue == true {
+                Text("This message is long: the rest was cut. Show as plain text for all of its text.").font(.caption).foregroundStyle(Theme.secondaryText)
+            }
         }
-        HTMLMailView(html: html, allowRemote: allowed, dark: scheme == .dark,
-                     inline: { cid in await inlineImage(cid, m) },
-                     onLink: { url in
-                         if case .external = FooterLink.classify(url, baseDomain: model.baseDomain) { openURL(url) } else { _ = handle(url, in: m) }
-                     },
-                     height: $htmlHeight)
-            .frame(height: max(htmlHeight, 40))
-            .frame(maxWidth: .infinity)
-            .clipShape(RoundedRectangle(cornerRadius: 6))
-        if m.htmlTruncated?.wrappedValue == true {
-            Text("This message is long: the rest was cut. Show as plain text for all of its text.").font(.caption).foregroundStyle(Theme.secondaryText)
+        .task(id: prepKey) { await prepare(html, allowed: allowed, dark: dark) }
+        .task(id: contactKey) {
+            // From my contacts: the sender asked of the suite's contacts once (trusted senders need no asking)
+            if let sender, RemoteContent.asksContacts(policy, trusted: trusted) {
+                contactOK = await model.isContact(sender)
+            }
         }
     }
+
+    private func prepare(_ html: String, allowed: Bool, dark: Bool) async {
+        let colours: HTMLMail.Colours? = dark ? .dark : nil
+        let p = await Task.detached(priority: .userInitiated) { () -> PreparedMail in
+            HTMLMail.prepare(html, allow: allowed, dark: colours)
+        }.value
+        prepared = Prepared(mail: p, allowed: allowed)
+    }
+
+    /// The prepared HTML and whether it was prepared with remote content allowed.
+    struct Prepared { let mail: PreparedMail; let allowed: Bool }
+
+    /// `-HearthCountRemote` (the UI tests): the page's network requests are counted and shown under it.
+    static let countsRemote = ProcessInfo.processInfo.arguments.contains("-HearthCountRemote")
 
     /// An inline image's bytes by its Content-ID (mail-attachment by the part's index), kept while the message is open.
     private func inlineImage(_ cid: String, _ m: MailMessage) async -> (Data, String)? {

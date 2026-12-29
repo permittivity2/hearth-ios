@@ -130,11 +130,11 @@ extension HearthUITests {
         XCTAssertTrue(web.waitForExistence(timeout: 15), describe(app))
         XCTAssertTrue(web.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Friday'")).firstMatch.waitForExistence(timeout: 10), describe(app))
         XCTAssertFalse(web.staticTexts["evil"].exists)
-        // remote images wait for the person
-        XCTAssertTrue(element(app, "remoteImagesBar").exists, describe(app))
+        // remote images wait for the person (0.10.0: Roundcube's bar)
+        XCTAssertTrue(element(app, "remoteContentBanner").waitForExistence(timeout: 10), describe(app))
         shot("320-html-images-blocked")
-        app.buttons["loadImagesButton"].firstMatch.tap()
-        XCTAssertTrue(waitGone(element(app, "remoteImagesBar")), describe(app))
+        app.buttons["remoteAllowButton"].firstMatch.tap()
+        XCTAssertTrue(waitGone(element(app, "remoteContentBanner")), describe(app))
         // the inline logo is not an attachment; the PDF and the text are
         XCTAssertTrue(element(app, "attachment-2").exists, describe(app))
         XCTAssertTrue(element(app, "attachment-3").exists, describe(app))

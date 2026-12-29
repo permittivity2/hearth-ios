@@ -34,6 +34,8 @@ public struct DownloadInfo: Sendable, Hashable {
     public var fileName: String?
     public var contentType: String?
     public var length: Int64
+    /// The bytes' SHA-256 as the suite counted them (`X-Hearth-Sha256`, mail-raw since hearthd 0.126.0), lower case.
+    public var sha256: String? = nil
 }
 
 /// The HTTP half of the API: `Authorization: Bearer`, one retry after a refresh on 401, every refusal turned into
@@ -154,7 +156,8 @@ public final class HearthClient: Sendable {
         return DownloadInfo(
             fileName: Self.fileName(ofDisposition: response.value(forHTTPHeaderField: "Content-Disposition")),
             contentType: response.value(forHTTPHeaderField: "Content-Type"),
-            length: size ?? -1
+            length: size ?? -1,
+            sha256: response.value(forHTTPHeaderField: "X-Hearth-Sha256")?.trimmingCharacters(in: .whitespaces).lowercased()
         )
     }
 

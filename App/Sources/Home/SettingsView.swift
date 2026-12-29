@@ -68,6 +68,21 @@ struct SettingsView: View {
                 }
                 .hearthRow()
                 Section {
+                    Picker("Remote content", selection: Binding(get: { model.remotePolicy }, set: { model.remotePolicy = $0 })) {
+                        ForEach(RemotePolicy.allCases) { Text($0.title).tag($0) }
+                    }
+                    .accessibilityIdentifier("remotePolicyPicker")
+                    NavigationLink { TrustedSendersView() } label: { Label("Trusted senders", systemImage: "person.crop.circle.badge.checkmark") }
+                        .accessibilityIdentifier("trustedSendersLink")
+                    Picker("Show messages as", selection: Binding(get: { model.showAs }, set: { model.showAs = $0 })) {
+                        ForEach(ShowAs.allCases) { Text($0.title).tag($0) }
+                    }
+                    .accessibilityIdentifier("showAsPicker")
+                } header: { Text("Mail: reading") } footer: {
+                    Text("Remote content is a mail's pictures, styles and fonts on the internet: loading them tells the sender you opened it. Until it is allowed a message shows boxes in their place and a bar with Allow; tracking pixels never load. Contacts are asked of the suite.")
+                }
+                .hearthRow()
+                Section {
                     if model.index.abilities.isEmpty || model.index.hasBlocks {
                         NavigationLink { BlockedAddressesView() } label: { Label("Blocked addresses", systemImage: "hand.raised") }
                             .accessibilityIdentifier("settingsBlocked")
