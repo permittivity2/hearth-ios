@@ -348,7 +348,6 @@ struct ContactsTrashView: View {
     @State private var loaded = false
     @State private var confirmEmpty = false
     @State private var confirmDestroy: Contact?
-    @State private var askDestroy = false
     @State private var notice: String?
 
     private var canPurge: Bool { model.index.abilities.isEmpty || model.index.canEmptyContactsTrash }
@@ -357,6 +356,18 @@ struct ContactsTrashView: View {
         NavigationStack {
             List {
                 if let error { ErrorLine(message: error).listRowBackground(Color.clear) }
+                if confirmEmpty {
+                    // asked at the top of the list, in words, with the two answers beside it
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Delete all \(items.count) contacts in the trash for good? They cannot be brought back.")
+                        HStack {
+                            Button("Keep them") { confirmEmpty = false }.buttonStyle(.bordered).accessibilityIdentifier("keepTrash")
+                            Button("Empty the trash", role: .destructive) { confirmEmpty = false; Task { await emptyTrash() } }
+                                .buttonStyle(.borderedProminent).tint(Theme.danger).accessibilityIdentifier("confirmEmptyTrash")
+                        }
+                    }
+                    .hearthRow()
+                }
                 if let notice { Text(notice).font(.footnote).foregroundStyle(Theme.secondaryText).listRowBackground(Color.clear).accessibilityIdentifier("trashNotice") }
                 if loaded && items.isEmpty { EmptyState(systemImage: "trash", text: "The trash is empty").listRowBackground(Color.clear) }
                 ForEach(items) { c in
@@ -367,16 +378,23 @@ struct ContactsTrashView: View {
                             if let t = c.trashed, !t.isEmpty { Text("Deleted \(HearthDate.short(t))").font(.caption).foregroundStyle(Theme.secondaryText) }
                         }
                         Spacer()
-                        Button("Restore") { restore(c) }.buttonStyle(.borderless).accessibilityIdentifier("restore-\(c.displayName)")
-                        if canPurge {
-                            Button { confirmDestroy = c; askDestroy = true } label: { Image(systemName: "trash.slash") }
-                                .buttonStyle(.borderless).foregroundStyle(Theme.danger)
-                                .accessibilityLabel("Delete \(c.displayName) for good").accessibilityIdentifier("destroy-\(c.displayName)")
+                        if confirmDestroy?.uid == c.uid {
+                            // asked in the row itself: the question and its answer stay with the card
+                            Button("Keep") { confirmDestroy = nil }.buttonStyle(.borderless).accessibilityIdentifier("keep-\(c.displayName)")
+                            Button("Delete for good", role: .destructive) { confirmDestroy = nil; Task { await destroy(c) } }
+                                .buttonStyle(.borderless).foregroundStyle(Theme.danger).accessibilityIdentifier("confirmDestroy")
+                        } else {
+                            Button("Restore") { restore(c) }.buttonStyle(.borderless).accessibilityIdentifier("restore-\(c.displayName)")
+                            if canPurge {
+                                Button { confirmDestroy = c } label: { Image(systemName: "trash.slash") }
+                                    .buttonStyle(.borderless).foregroundStyle(Theme.danger)
+                                    .accessibilityLabel("Delete \(c.displayName) for good").accessibilityIdentifier("destroy-\(c.displayName)")
+                            }
                         }
                     }
                     .hearthRow()
                     .swipeActions {
-                        if canPurge { Button("Delete for good", role: .destructive) { confirmDestroy = c; askDestroy = true } }
+                        if canPurge { Button("Delete for good", role: .destructive) { confirmDestroy = c } }
                     }
                 }
             }
@@ -388,18 +406,8 @@ struct ContactsTrashView: View {
                 if canPurge && !items.isEmpty {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("Empty", role: .destructive) { confirmEmpty = true }.accessibilityIdentifier("emptyTrashButton")
-                            // its own dialog on its own button: two dialogs on one view, an older iOS shows only one
-                            .alert("Delete all \(items.count) contacts in the trash for good? They cannot be brought back.", isPresented: $confirmEmpty) {
-                                Button("Empty the trash", role: .destructive) { Task { await emptyTrash() } }.accessibilityIdentifier("confirmEmptyTrash")
-                                Button("Cancel", role: .cancel) {}
-                            }
                     }
                 }
-            }
-            // the card asked about is kept apart from the alert's own flag: the flag goes false before the button runs
-            .alert("Delete \(confirmDestroy?.displayName ?? "") for good? It cannot be brought back.", isPresented: $askDestroy) {
-                Button("Delete for good", role: .destructive) { if let c = confirmDestroy { Task { await destroy(c) } } }.accessibilityIdentifier("confirmDestroy")
-                Button("Cancel", role: .cancel) {}
             }
             .safeAreaInset(edge: .bottom) {
                 if let days { Text("Contacts stay in the trash for \(days) days.").font(.footnote).foregroundStyle(Theme.secondaryText).padding(8) }
