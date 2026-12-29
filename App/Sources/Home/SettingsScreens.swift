@@ -19,6 +19,11 @@ struct TabOrderView: View {
     var body: some View {
         List {
             Section {
+                Button("Back to the standard order") { TabOrder.reset(account: account); load(); changed = true }
+                    .accessibilityIdentifier("tabOrderReset")
+            } footer: { Text("Search, Mail, Chat, Calendar, Drive, Contacts, Notes, then Settings.") }
+            .hearthRow()
+            Section {
                 ForEach(Array(order.enumerated()), id: \.element) { i, id in
                     HStack(spacing: 12) {
                         Image(systemName: TabCatalog.icon(id)).foregroundStyle(Theme.tint).frame(width: 26)
@@ -43,11 +48,6 @@ struct TabOrderView: View {
                      ? "The first four show in the bar beside Search; the rest under More. The bar changes when you go back. Kept for this account on this device. The app always opens on Mail."
                      : "The first four show in the bar; the rest under More. The bar changes when you go back. Kept for this account on this device. The app always opens on Mail.")
             }
-            .hearthRow()
-            Section {
-                Button("Back to the standard order") { TabOrder.reset(account: account); load(); changed = true }
-                    .accessibilityIdentifier("tabOrderReset")
-            } footer: { Text("Search, Mail, Chat, Calendar, Drive, Contacts, Notes, then Settings.") }
             .hearthRow()
         }
         .hearthList()
@@ -133,8 +133,9 @@ struct BlockedAddressesView: View {
         .searchable(text: $query, prompt: "Search blocked addresses")
         .refreshable { await load() }
         .task { await load() }
-        .confirmationDialog("Let mail to \(confirmUnblock?.address ?? "") through again?", isPresented: Binding(get: { confirmUnblock != nil }, set: { if !$0 { confirmUnblock = nil } }), titleVisibility: .visible, presenting: confirmUnblock) { item in
+        .alert("Let mail to \(confirmUnblock?.address ?? "") through again?", isPresented: Binding(get: { confirmUnblock != nil }, set: { if !$0 { confirmUnblock = nil } }), presenting: confirmUnblock) { item in
             Button("Unblock") { Task { await unblock(item) } }.accessibilityIdentifier("confirmUnblock")
+            Button("Cancel", role: .cancel) {}
         }
     }
 
@@ -341,8 +342,9 @@ struct IdentityEditor: View {
                         .accessibilityIdentifier("saveIdentity")
                 }
             }
-            .confirmationDialog("Delete the identity \(target.row?.email ?? "")?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            .alert("Delete the identity \(target.row?.email ?? "")?", isPresented: $confirmDelete) {
                 Button("Delete", role: .destructive) { Task { await delete() } }.accessibilityIdentifier("confirmDeleteIdentity")
+                Button("Cancel", role: .cancel) {}
             }
             .onAppear(perform: begin)
     }
@@ -430,8 +432,9 @@ struct AIApprovalsView: View {
         .refreshable { await load() }
         .task { await load() }
         .sheet(item: $reading) { c in AINoticeSheet(consent: c) { await agree(c) } }
-        .confirmationDialog("Withdraw from \(confirmWithdraw?.name ?? "")? Nothing more is sent for it; what was sent is not recalled.", isPresented: Binding(get: { confirmWithdraw != nil }, set: { if !$0 { confirmWithdraw = nil } }), titleVisibility: .visible, presenting: confirmWithdraw) { item in
+        .alert("Withdraw from \(confirmWithdraw?.name ?? "")? Nothing more is sent for it; what was sent is not recalled.", isPresented: Binding(get: { confirmWithdraw != nil }, set: { if !$0 { confirmWithdraw = nil } }), presenting: confirmWithdraw) { item in
             Button("Withdraw", role: .destructive) { Task { await withdraw(item) } }.accessibilityIdentifier("confirmWithdraw")
+            Button("Cancel", role: .cancel) {}
         }
     }
 

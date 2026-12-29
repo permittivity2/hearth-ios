@@ -197,8 +197,9 @@ struct CalendarEditor: View {
                         .accessibilityIdentifier("saveCalendar")
                 }
             }
-            .confirmationDialog("Delete \(calendar.title) and every event in it, for good?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            .alert("Delete \(calendar.title) and every event in it, for good?", isPresented: $confirmDelete) {
                 Button("Delete for good", role: .destructive) { Task { await remove() } }.accessibilityIdentifier("confirmDeleteCalendar")
+                Button("Cancel", role: .cancel) {}
             }
             .onAppear {
                 guard !started else { return }

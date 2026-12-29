@@ -53,8 +53,9 @@ struct PhoneImportView: View {
             .navigationTitle("Import from this phone")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .confirmationDialog("Remove the imported contacts from the app?", isPresented: $confirmRemove, titleVisibility: .visible) {
+            .alert("Remove the imported contacts from the app?", isPresented: $confirmRemove) {
                 Button("Remove", role: .destructive) { store.removeAll(); count = 0; result = nil; onChange() }
+                Button("Cancel", role: .cancel) {}
             }
             .onAppear { count = store.load().count }
         }

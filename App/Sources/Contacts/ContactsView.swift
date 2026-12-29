@@ -388,14 +388,16 @@ struct ContactsTrashView: View {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("Empty", role: .destructive) { confirmEmpty = true }.accessibilityIdentifier("emptyTrashButton")
                             // its own dialog on its own button: two dialogs on one view, an older iOS shows only one
-                            .confirmationDialog("Delete all \(items.count) contacts in the trash for good? They cannot be brought back.", isPresented: $confirmEmpty, titleVisibility: .visible) {
+                            .alert("Delete all \(items.count) contacts in the trash for good? They cannot be brought back.", isPresented: $confirmEmpty) {
                                 Button("Empty the trash", role: .destructive) { Task { await emptyTrash() } }.accessibilityIdentifier("confirmEmptyTrash")
+                                Button("Cancel", role: .cancel) {}
                             }
                     }
                 }
             }
-            .confirmationDialog("Delete \(confirmDestroy?.displayName ?? "") for good? It cannot be brought back.", isPresented: Binding(get: { confirmDestroy != nil }, set: { if !$0 { confirmDestroy = nil } }), titleVisibility: .visible, presenting: confirmDestroy) { item in
+            .alert("Delete \(confirmDestroy?.displayName ?? "") for good? It cannot be brought back.", isPresented: Binding(get: { confirmDestroy != nil }, set: { if !$0 { confirmDestroy = nil } }), presenting: confirmDestroy) { item in
                 Button("Delete for good", role: .destructive) { Task { await destroy(item) } }.accessibilityIdentifier("confirmDestroy")
+                Button("Cancel", role: .cancel) {}
             }
             .safeAreaInset(edge: .bottom) {
                 if let days { Text("Contacts stay in the trash for \(days) days.").font(.footnote).foregroundStyle(Theme.secondaryText).padding(8) }

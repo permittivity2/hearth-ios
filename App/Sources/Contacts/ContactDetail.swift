@@ -68,8 +68,9 @@ struct ContactDetail: View {
                 .accessibilityIdentifier("confirmDeleteContact")
         } message: { Text("It stays in the trash for a while; Restore there brings it back.") }
         .sheet(item: $compose) { ComposeView(draft: $0) }
-        .confirmationDialog("Take the photo off this contact?", isPresented: $confirmRemovePhoto, titleVisibility: .visible) {
+        .alert("Take the photo off this contact?", isPresented: $confirmRemovePhoto) {
             Button("Remove photo", role: .destructive) { Task { await removePhoto() } }.accessibilityIdentifier("confirmRemovePhoto")
+            Button("Cancel", role: .cancel) {}
         }
         .onChange(of: photoPick) { _, item in
             guard let item else { return }
