@@ -40,6 +40,8 @@ public struct Account: Codable, Sendable, Hashable {
     public var domain: String?
     public var app: AccountApp?
     public var token: TokenInfo?
+    /// "Your space": mail and drive used and their limits (hearthd 0.122.0).
+    public var space: AccountSpace?
     public init(email: String, displayName: String? = nil) { self.email = email; self.displayName = displayName }
 }
 
@@ -117,7 +119,15 @@ public struct MailAttachment: Codable, Sendable, Hashable, Identifiable {
     public var name: String?
     public var type: String?
     public var size: Int64?
+    /// The Content-ID without its angle brackets: what a `cid:` in the HTML names (hearthd 0.122.0).
+    public var contentId: String?
+    /// A part marked inline or one inside multipart/related: an image the HTML shows (hearthd 0.122.0).
+    public var inline: LooseBool?
     public var id: Int { index }
+    public var isInline: Bool { inline?.wrappedValue ?? false }
+    public init(index: Int, name: String? = nil, type: String? = nil, size: Int64? = nil, contentId: String? = nil, inline: Bool = false) {
+        self.index = index; self.name = name; self.type = type; self.size = size; self.contentId = contentId; self.inline = LooseBool(wrappedValue: inline)
+    }
 }
 
 public struct MailMessage: Codable, Sendable, Hashable {
@@ -143,7 +153,22 @@ public struct MailMessage: Codable, Sendable, Hashable {
     public var flags: MailFlags?
     public var text: String?
     public var textFrom: String?
+    /// The first text/html part as it came (hearthd 0.122.0): shown sandboxed (`HTMLMail`); nil: the text only.
+    public var html: String?
+    /// The HTML was cut at 1 MiB of characters.
+    public var htmlTruncated: LooseBool?
     public var attachments: [MailAttachment]?
+    /// The attachments a person sees as files: not the images the HTML shows by their Content-ID (whether the part
+    /// says inline or attachment: some mailers mark a related image as an attachment).
+    public var fileAttachments: [MailAttachment] {
+        let atts = attachments ?? []
+        guard let html, !html.isEmpty else { return atts }
+        let lower = html.lowercased()
+        return atts.filter { a in
+            guard let cid = a.contentId, !cid.isEmpty else { return true }
+            return !lower.contains("cid:" + cid.lowercased())
+        }
+    }
 }
 
 public struct SendMailRequest: Codable, Sendable, Hashable {

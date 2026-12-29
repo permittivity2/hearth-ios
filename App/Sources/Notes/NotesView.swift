@@ -66,6 +66,20 @@ struct NotesRoot: View {
         }
         .tint(Theme.tint)
         .sheet(item: $editing, onDismiss: { tick += 1 }) { NoteEditor(edit: $0) }
+        // "Add to Notes and edit" (the mail list's long press): this tab chosen with the new note, open in the editor
+        .onChange(of: model.notesRoute, initial: true) { _, r in
+            guard let r else { return }
+            model.notesRoute = nil
+            if !notes.contains(where: { $0.noteId == r.note.noteId }) { notes.insert(r.note, at: 0) }
+            selection = r.note.noteId
+            if r.edit {
+                let n = r.note
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(450))
+                    editing = NoteEdit(id: n.noteId, revision: n.revision ?? 0, title: n.title ?? "", body: n.body ?? "")
+                }
+            }
+        }
     }
 
     private func load() async {

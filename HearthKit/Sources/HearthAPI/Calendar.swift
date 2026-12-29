@@ -285,7 +285,17 @@ public struct CalSuggestion: Codable, Sendable, Hashable, Identifiable {
     public var why: String?
     public var sender: String?
     public var subject: String?
+    /// The mail it came from (hearthd 0.122.0): its Message-ID as mail-read answers it, and where the API found it.
+    public var messageId: String?
+    public var mailbox: String?
+    public var uid: Int64?
+    /// False when the AI found no date (save-suggestion then needs a start).
+    public var dated: LooseBool?
     public var id: String { token }
+    public init(token: String, title: String? = nil, when: String? = nil, where place: String? = nil, subject: String? = nil, sender: String? = nil, messageId: String? = nil, mailbox: String? = nil, uid: Int64? = nil) {
+        self.token = token; self.title = title; self.when = when; self.where = place; self.subject = subject; self.sender = sender
+        self.messageId = messageId; self.mailbox = mailbox; self.uid = uid
+    }
 }
 struct CalSuggestionList: Codable, Sendable { var items: [CalSuggestion] }
 
@@ -508,6 +518,10 @@ extension SuiteAPI {
     }
     public func saveSuggestion(_ token: String) async throws -> CalEvent {
         try await client.send("POST", "/api/v1/calendar/suggestions/\(Self.seg(token))/save")
+    }
+    /// save-suggestion with the fields the person changed (hearthd 0.122.0: "Edit calendar entry").
+    public func saveSuggestion(_ token: String, edits: SuggestionEdits) async throws {
+        let _: JSONValue = try await client.send("POST", "/api/v1/calendar/suggestions/\(Self.seg(token))/save", body: edits)
     }
     public func dismissSuggestion(_ token: String) async throws {
         let _: JSONValue = try await client.send("POST", "/api/v1/calendar/suggestions/\(Self.seg(token))/dismiss")

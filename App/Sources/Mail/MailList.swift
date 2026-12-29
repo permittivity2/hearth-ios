@@ -34,10 +34,28 @@ struct MailList: View {
     private var allItems: [MailHeader] { model.mail.items(mailbox) }
     /// What the list shows: every message, or the unread ones only (All | Unread beside the age line; the API's
     /// mail-list has no unread filter, so the copy on the device is filtered -- the pages already read).
-    private var items: [MailHeader] { unreadOnly ? allItems.filter { !$0.isSeen } : allItems }
+    private var items: [MailHeader] {
+        guard unreadOnly else { return allItems }
+        // the suite's unread ones (mail-list unseen=1, hearthd 0.122.0), each as the device now knows it (read here
+        // since: gone from the filter at once); an older suite: the copy on the device filtered
+        if let server = serverUnread {
+            let local = Dictionary(allItems.map { ($0.uid, $0) }, uniquingKeysWith: { a, _ in a })
+            return server.map { local[$0.uid] ?? $0 }.filter { !$0.isSeen && !gone.contains($0.uid) }
+        }
+        return allItems.filter { !$0.isSeen }
+    }
     @State private var unreadOnly = false
+    /// The suite's answer to `unseen=1` while Unread is on (nil: not asked, or a suite without it).
+    @State private var serverUnread: [MailHeader]?
+    @State private var serverUnreadNext: Int64?
+    /// Messages moved away or deleted here while Unread shows the suite's list.
+    @State private var gone = Set<Int64>()
+    /// Long press: a calendar entry from the message, a note opened in the editor (`MailToEvent`, `MailToNote`).
+    @State private var eventFill: EventFill?
+    @State private var longPressError: String?
+    struct EventFill: Identifiable { let id = UUID(); let prefill: EventPrefill }
     private var filterKey: String { "mailFilter:\(model.active?.id ?? "-"):\(mailbox)" }
-    private var next: Int64? { model.mail.pages[mailbox]?.next }
+    private var next: Int64? { unreadOnly && serverUnread != nil ? serverUnreadNext : model.mail.pages[mailbox]?.next }
     private var isDrafts: Bool { folders.first { $0.name == mailbox }?.role == "drafts" || mailbox == "Drafts" }
 
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -111,6 +129,7 @@ struct MailList: View {
             }
         }
         .sheet(isPresented: $showOutbox) { OutboxView() }
+        .sheet(item: $eventFill, onDismiss: { Task { await model.loadMailSuggestions() } }) { f in MailEventSheet(prefill: f.prefill) }
     }
 
     /// The selection's actions, over the tab bar.
@@ -142,6 +161,7 @@ struct MailList: View {
 
     /// A message shown beside the list (an iPad) that leaves the list is no longer shown.
     private func leaving(_ uids: [Int64]) {
+        gone.formUnion(uids)
         if let sel = selection, sel.mailbox == mailbox, uids.contains(sel.uid) { selection = nil }
     }
 
@@ -185,7 +205,7 @@ struct MailList: View {
                     HStack {
                         if updated != nil || error != nil { CacheAgeLine(updated: updated, offline: error != nil) }
                         Spacer(minLength: 8)
-                        Picker("Show", selection: Binding(get: { unreadOnly }, set: { unreadOnly = $0; UserDefaults.standard.set($0, forKey: filterKey) })) {
+                        Picker("Show", selection: Binding(get: { unreadOnly }, set: { unreadOnly = $0; UserDefaults.standard.set($0, forKey: filterKey); Task { await loadUnread() } })) {
                             Text("All").tag(false)
                             Text("Unread").tag(true)
                         }
@@ -274,7 +294,62 @@ struct MailList: View {
                     Button("Archive", systemImage: "archivebox") { leaving([h.uid]); Task { await model.archive(uids: [h.uid], from: mailbox) } }
                 }
                 Button("Delete", systemImage: "trash", role: .destructive) { leaving([h.uid]); Task { await model.delete(uids: [h.uid], from: mailbox) } }
+                if model.index.has("notes-create") || model.index.abilities.isEmpty {
+                    Divider()
+                    Button("Add to Notes", systemImage: "note.text.badge.plus") { Task { await addToNotes(h, edit: false) } }
+                        .accessibilityIdentifier("addToNotes")
+                    Button("Add to Notes and edit", systemImage: "square.and.pencil") { Task { await addToNotes(h, edit: true) } }
+                        .accessibilityIdentifier("addToNotesEdit")
+                }
+                if model.index.canEditCalendar || model.index.hasCalendarSuggestions {
+                    if model.index.hasCalendarSuggestions, MailToEvent.match(messageId: nil, mailbox: mailbox, uid: h.uid, in: model.suggestionsHere) != nil {
+                        Button("Edit calendar entry", systemImage: "calendar.badge.checkmark") { Task { await calendarEntry(h) } }
+                            .accessibilityIdentifier("editCalendarEntry")
+                    } else if model.index.canEditCalendar {
+                        Button("Create calendar entry", systemImage: "calendar.badge.plus") { Task { await calendarEntry(h) } }
+                            .accessibilityIdentifier("createCalendarEntry")
+                    }
+                }
             }
+    }
+
+    /// The message whole (the copy on the device, else the suite's, not marked read).
+    private func message(_ h: MailHeader) async throws -> MailMessage {
+        if let c = model.cache.get(Cache.messageKey(mailbox, h.uid), as: MailMessage.self), c.value.text != nil { return c.value }
+        guard let api = model.api else { throw APIError(status: 0, message: String(localized: "not signed in")) }
+        return try await api.mailRead(uid: h.uid, mailbox: mailbox)
+    }
+
+    /// Add to Notes: a note of the message (`MailToNote`); "and edit" opens Notes on it in the editor (a tab switch).
+    private func addToNotes(_ h: MailHeader, edit: Bool) async {
+        guard let api = model.api else { return }
+        do {
+            let m = try await message(h)
+            let note = try await api.noteCreate(title: MailToNote.title(m), body: MailToNote.body(m, mailbox: mailbox))
+            if edit { model.openNote(note, edit: true) } else { model.showToast(String(localized: "Added to Notes: \(MailToNote.title(m))")) }
+        } catch { model.mailNotice = shownMessage(error) }
+    }
+
+    /// The calendar entry of a message: the AI's suggestion for it when there is one (Edit calendar entry, saved
+    /// with save-suggestion), else a new event filled in by rules (no AI); nothing is saved before Save.
+    private func calendarEntry(_ h: MailHeader) async {
+        do {
+            let m = try await message(h)
+            if model.index.hasCalendarSuggestions, let s = MailToEvent.match(messageId: m.messageId, mailbox: mailbox, uid: h.uid, in: model.suggestionsHere) {
+                eventFill = EventFill(prefill: MailToEvent.fromSuggestion(s, message: m))
+            } else {
+                eventFill = EventFill(prefill: MailToEvent.byRules(m))
+            }
+        } catch { model.mailNotice = shownMessage(error) }
+    }
+
+    /// Unread with a suite that answers `unseen=1`: its unread ones of the folder.
+    private func loadUnread() async {
+        guard unreadOnly, model.index.mailListUnseen, !isDrafts, let api = model.api else { serverUnread = nil; return }
+        do {
+            let page = try await api.mailList(mailbox: mailbox, unseen: true)
+            serverUnread = page.items; serverUnreadNext = page.next; gone = []
+        } catch { /* the copy on the device stands in */ }
     }
 
     private func load() async {
@@ -290,11 +365,20 @@ struct MailList: View {
         } catch {
             self.error = shownMessage(error)
         }
+        if unreadOnly || UserDefaults.standard.bool(forKey: filterKey) { unreadOnly = true; await loadUnread() }
+        await model.loadMailSuggestions()
         model.refreshOutboxCount()
     }
 
     private func loadOlder() async {
         guard let api = model.api, let before = next else { return }
+        if unreadOnly, serverUnread != nil {
+            do {
+                let page = try await api.mailList(mailbox: mailbox, unseen: true, before: before)
+                serverUnread? += page.items; serverUnreadNext = page.next
+            } catch { self.error = shownMessage(error) }
+            return
+        }
         do {
             let page = try await api.mailList(mailbox: mailbox, before: before)
             model.appendOlder(page, for: mailbox)

@@ -9,6 +9,8 @@ struct SettingsView: View {
     @State private var notify = false
     @State private var lockOn = true
     @State private var cleared = false
+    @State private var pickingFolder = false
+    @State private var folderTick = 0
 
     var body: some View {
         MoreAwareStack {
@@ -28,6 +30,30 @@ struct SettingsView: View {
                     }
                 }
                 .hearthRow()
+                if let space = model.account?.space, space.mail != nil || space.drive != nil {
+                    Section {
+                        if let m = space.mail { SpaceBar(title: String(localized: "Mail"), use: m, count: m.messages.map { String(localized: "\($0) messages") }) }
+                        if let d = space.drive { SpaceBar(title: String(localized: "Drive"), use: d, count: d.files.map { String(localized: "\($0) files") }) }
+                    } header: { Text("Your space") } footer: {
+                        Text("The mail is counted every ten minutes, the drive as it is now.")
+                    }
+                    .hearthRow()
+                }
+                if model.index.abilities.isEmpty || (model.index.hasDrive && model.index.canUpload) {
+                    Section {
+                        Button { pickingFolder = true } label: {
+                            LabeledContent("Attachment folder", value: model.attachmentFolderName).id(folderTick)
+                        }
+                        .accessibilityIdentifier("settingsAttachmentFolder")
+                        if model.attachmentFolder != nil {
+                            Button("Back to \(AppModel.defaultAttachmentFolder)") { model.attachmentFolder = nil; folderTick += 1 }
+                                .accessibilityIdentifier("attachmentFolderReset")
+                        }
+                    } header: { Text("Attachments") } footer: {
+                        Text("Save to Drive puts a message's attachments into this folder of your drive (\(AppModel.defaultAttachmentFolder) is made when it is missing). A name taken there gets a number: nothing is replaced.")
+                    }
+                    .hearthRow()
+                }
                 Section {
                     if model.index.abilities.isEmpty || model.index.hasBlocks {
                         NavigationLink { BlockedAddressesView() } label: { Label("Blocked addresses", systemImage: "hand.raised") }
@@ -111,6 +137,13 @@ struct SettingsView: View {
             .confirmationDialog("Sign out of \(model.active?.label ?? "")? The app is disconnected from it and its copy on this device is removed.", isPresented: $confirmSignOut, titleVisibility: .visible) {
                 Button("Sign out", role: .destructive) { Task { await model.signOut() } }
             }
+            .sheet(isPresented: $pickingFolder) {
+                FolderPicker(title: String(localized: "Attachment folder"), actionLabel: String(localized: "Use this folder"), start: model.attachmentFolder ?? []) { chain in
+                    model.attachmentFolder = chain
+                    folderTick += 1
+                }
+            }
+            .task { await model.refreshAccount() }
             .onAppear {
                 notify = model.notifyNewMail
                 lockOn = model.lock.enabled
@@ -130,5 +163,28 @@ struct SignInModeFooter: View {
         case .safari:
             Text("Shared with Safari: iOS first asks whether the app may use the suite's login address (tap Continue). The page shares Safari's cookies, so if you are signed in there, or Safari is a browser your suite trusts, you skip the password or the second factor.")
         }
+    }
+}
+
+/// One "Your space" row: the use in words and a bar (none without a limit).
+struct SpaceBar: View {
+    let title: String
+    let use: SpaceUse
+    let count: String?
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(title).font(.body.weight(.semibold))
+                Spacer()
+                Text(SpaceWords.limitWords(use)).font(.caption).foregroundStyle(Theme.secondaryText)
+            }
+            if let f = use.fraction {
+                ProgressView(value: f).tint(use.isOver || f > 0.9 ? .red : Theme.tint)
+            }
+            Text([SpaceWords.line(use), count].compactMap { $0 }.joined(separator: " · ")).font(.footnote).foregroundStyle(use.isOver ? .red : Theme.secondaryText)
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("space-\(title)")
     }
 }

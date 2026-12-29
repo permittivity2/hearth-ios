@@ -5,10 +5,19 @@ import UniformTypeIdentifiers
 import HearthAPI
 import HearthCache
 
+/// Drive's stack. "Open in Drive" (an attachment saved) chooses the tab with a route: the stack opens on that folder,
+/// its folders behind it (Back walks up to the top), never a screen pushed from another tab.
 struct DriveRoot: View {
+    @Environment(AppModel.self) private var model
+    @State private var path: [DriveItem] = []
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             DriveFolder(folderId: nil, title: String(localized: "Drive"))
+        }
+        .onChange(of: model.driveRoute, initial: true) { _, r in
+            guard let r else { return }
+            path = r.chain
+            model.driveRoute = nil
         }
     }
 }
@@ -35,64 +44,56 @@ struct DriveFolder: View {
     @State private var sharing: Shareable?
     @State private var shareNotice: String?
     @State private var tick = 0
+    /// Select: several rows at once (Move to, Copy to, Trash).
+    @State private var selecting = false
+    @State private var picked = Set<Int64>()
+    /// Move to / Copy to: the folder picker for these items.
+    @State private var transfer: Transfer?
+    /// A move refused for a name taken there: "Keep both" moves them with "name (2)".
+    @State private var clash: Clash?
+    /// What the suite said of a copy or move (or why it refused).
+    @State private var notice: String?
+    @State private var refusal: String?
+
+    enum Kind { case move, copy }
+    struct Transfer: Identifiable { let id = UUID(); let kind: Kind; let items: [DriveItem] }
+    struct Clash: Identifiable { let id = UUID(); let items: [DriveItem]; let chain: [DriveItem]; let words: String }
 
     enum Naming: Identifiable { case newFolder, rename(DriveItem)
         var id: String { switch self { case .newFolder: "new"; case .rename(let i): "r\(i.id)" } }
     }
 
     var body: some View {
-        List {
-            if updated != nil || error != nil {
-                VStack(alignment: .leading, spacing: 4) {
-                    CacheAgeLine(updated: updated, offline: error != nil)
-                    if let error { ErrorLine(message: error) }
-                }
-                .listRowBackground(Color.clear)
-            }
-            if let busy {
-                HStack { ProgressView(value: progress); Text(busy).font(.footnote) }.hearthRow()
-            }
-            if items.isEmpty && !loading && error == nil {
-                EmptyState(systemImage: "folder", text: "This folder is empty").listRowBackground(Color.clear)
-            }
-            ForEach(sorted) { item in
-                Group {
-                    if item.isDir {
-                        NavigationLink(value: item) { DriveRow(item: item) }
-                    } else {
-                        Button { Task { await open(item) } } label: { DriveRow(item: item) }.foregroundStyle(.primary)
-                    }
-                }
-                .hearthRow()
-                .accessibilityIdentifier("drive-\(item.name)")
-                .contextMenu { menu(item) }
-                .swipeActions {
-                    Button(role: .destructive) { Task { await trash(item) } } label: { Label("Trash", systemImage: "trash") }
-                    Button { nameText = item.name; naming = .rename(item) } label: { Label("Rename", systemImage: "pencil") }.tint(Theme.accent)
-                }
-                .swipeActions(edge: .leading) {
-                    Button { Task { await share(item) } } label: { Label("Share", systemImage: "square.and.arrow.up") }.tint(.blue)
-                }
+        Group {
+            if selecting {
+                List(selection: $picked) { rows }.environment(\.editMode, .constant(.active))
+            } else {
+                List { rows }
             }
         }
         .hearthList()
         .accessibilityIdentifier("driveList")
-        .navigationTitle(title)
-        .titleWithInvites(title, enabled: folderId == nil && model.active?.invites != nil)
+        .navigationTitle(selecting ? String(localized: "\(picked.count) selected") : title)
+        .titleWithInvites(title, enabled: folderId == nil && model.active?.invites != nil && !selecting)
         .navigationDestination(for: DriveItem.self) { DriveFolder(folderId: $0.id, title: $0.name) }
         .refreshable { await load() }
         .overlay { if loading && items.isEmpty { ProgressView() } }
         .task(id: tick) { await load() }
+        .safeAreaInset(edge: .bottom) { if selecting { selectionBar } }
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Menu {
-                    Button { showPhotos = true } label: { Label("Upload a photo", systemImage: "photo") }
-                    Button { importing = true } label: { Label("Upload a file", systemImage: "doc.badge.plus") }
-                    Button { nameText = ""; naming = .newFolder } label: { Label("New folder", systemImage: "folder.badge.plus") }
-                        .accessibilityIdentifier("newFolderButton")
-                } label: { Image(systemName: "plus") }
-                .accessibilityLabel("Add")
-                .accessibilityIdentifier("driveAddMenu")
+            ToolbarItemGroup(placement: .primaryAction) {
+                if selecting {
+                    Button(picked.count == items.count && !items.isEmpty ? "Select none" : "Select all") {
+                        picked = picked.count == items.count ? [] : Set(items.map(\.id))
+                    }
+                    .accessibilityIdentifier("driveSelectAll")
+                    Button("Done") { selecting = false; picked = [] }.bold().accessibilityIdentifier("driveSelectDone")
+                } else {
+                    if !items.isEmpty && canTransfer {
+                        Button("Select") { selecting = true; picked = [] }.accessibilityIdentifier("driveSelect")
+                    }
+                    addMenu
+                }
             }
         }
         .photosPicker(isPresented: $showPhotos, selection: $photo, matching: .any(of: [.images, .videos]))
@@ -112,6 +113,111 @@ struct DriveFolder: View {
         .sheet(item: $sharing) { s in
             ActivityView(items: s.items).presentationDetents([.medium, .large]).ignoresSafeArea()
         }
+        .sheet(item: $transfer) { t in
+            let n = t.items.count
+            FolderPicker(title: t.kind == .move ? String(localized: "Move \(n) item(s)") : String(localized: "Copy \(n) item(s)"),
+                         actionLabel: t.kind == .move ? String(localized: "Move here") : String(localized: "Copy here"),
+                         exclude: Set(t.items.filter(\.isDir).map(\.id))) { chain in
+                await run(t.kind, t.items, to: chain)
+            }
+        }
+        // a name taken there: keep both (the moved one takes "name (2)") or leave it
+        .alert("A name is taken there", isPresented: Binding(get: { clash != nil }, set: { if !$0 { clash = nil } }), presenting: clash) { c in
+            Button("Keep both") { Task { await run(.move, c.items, to: c.chain, rename: true) } }.accessibilityIdentifier("keepBothButton")
+            Button("Cancel", role: .cancel) {}
+        } message: { c in Text(c.words) }
+        .alert("The suite refused", isPresented: Binding(get: { refusal != nil }, set: { if !$0 { refusal = nil } }), presenting: refusal) { _ in
+            Button("OK", role: .cancel) {}
+        } message: { r in Text(r) }
+    }
+
+    private var canTransfer: Bool { model.index.hasDriveCopy || model.index.driveMoveById }
+
+    private var addMenu: some View {
+        Menu {
+            Button { showPhotos = true } label: { Label("Upload a photo", systemImage: "photo") }
+            Button { importing = true } label: { Label("Upload a file", systemImage: "doc.badge.plus") }
+            Button { nameText = ""; naming = .newFolder } label: { Label("New folder", systemImage: "folder.badge.plus") }
+                .accessibilityIdentifier("newFolderButton")
+        } label: { Image(systemName: "plus") }
+        .accessibilityLabel("Add")
+        .accessibilityIdentifier("driveAddMenu")
+    }
+
+    /// The selection's actions, over the tab bar.
+    private var selectionBar: some View {
+        let chosen = sorted.filter { picked.contains($0.id) }
+        return HStack {
+            if model.index.driveMoveById {
+                barButton("Move to", "folder", id: "driveBulkMove") { transfer = Transfer(kind: .move, items: chosen) }
+            }
+            if model.index.hasDriveCopy {
+                barButton("Copy to", "doc.on.doc", id: "driveBulkCopy") { transfer = Transfer(kind: .copy, items: chosen) }
+            }
+            barButton("Trash", "trash", id: "driveBulkTrash") { Task { for i in chosen { await trash(i) }; selecting = false; picked = [] } }
+        }
+        .disabled(chosen.isEmpty)
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .background(.bar)
+    }
+
+    private func barButton(_ t: LocalizedStringKey, _ icon: String, id: String, _ run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            VStack(spacing: 3) { Image(systemName: icon).font(.title3); Text(t).font(.caption) }.frame(maxWidth: .infinity)
+        }
+        .accessibilityIdentifier(id)
+    }
+
+    @ViewBuilder private var rows: some View {
+            if updated != nil || error != nil {
+                VStack(alignment: .leading, spacing: 4) {
+                    CacheAgeLine(updated: updated, offline: error != nil)
+                    if let error { ErrorLine(message: error) }
+                }
+                .listRowBackground(Color.clear)
+            }
+            if let busy {
+                HStack { ProgressView(value: progress); Text(busy).font(.footnote) }.hearthRow()
+            }
+            if let notice {
+                HStack(alignment: .top) {
+                    Text(notice).font(.footnote).accessibilityIdentifier("driveNotice")
+                    Spacer()
+                    Button { self.notice = nil } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.borderless).foregroundStyle(Theme.secondaryText).accessibilityLabel("Dismiss")
+                }
+                .hearthRow()
+            }
+            if items.isEmpty && !loading && error == nil {
+                EmptyState(systemImage: "folder", text: "This folder is empty").listRowBackground(Color.clear)
+            }
+            ForEach(sorted) { item in
+                Group {
+                    if selecting {
+                        DriveRow(item: item)
+                    } else if item.isDir {
+                        NavigationLink(value: item) { DriveRow(item: item) }
+                    } else {
+                        Button { Task { await open(item) } } label: { DriveRow(item: item) }.foregroundStyle(.primary)
+                    }
+                }
+                .tag(item.id)
+                .hearthRow()
+                .accessibilityIdentifier("drive-\(item.name)")
+                .contextMenu { menu(item) }
+                .swipeActions {
+                    Button(role: .destructive) { Task { await trash(item) } } label: { Label("Trash", systemImage: "trash") }
+                    Button { nameText = item.name; naming = .rename(item) } label: { Label("Rename", systemImage: "pencil") }.tint(Theme.accent)
+                }
+                .swipeActions(edge: .leading) {
+                    Button { Task { await share(item) } } label: { Label("Share", systemImage: "square.and.arrow.up") }.tint(.blue)
+                    if model.index.driveMoveById {
+                        Button { transfer = Transfer(kind: .move, items: [item]) } label: { Label("Move to…", systemImage: "folder") }.tint(.indigo)
+                    }
+                    if model.index.hasDriveCopy {
+                        Button { transfer = Transfer(kind: .copy, items: [item]) } label: { Label("Copy to…", systemImage: "doc.on.doc") }.tint(.teal)
+                    }
+                }
+            }
     }
 
     private var namingTitle: String {
@@ -132,8 +238,42 @@ struct DriveFolder: View {
         if !item.isDir {
             Button { Task { await sendCopy(item) } } label: { Label("Send a copy…", systemImage: "square.and.arrow.up") }
         }
+        if model.index.driveMoveById {
+            Button { transfer = Transfer(kind: .move, items: [item]) } label: { Label("Move to…", systemImage: "folder") }
+                .accessibilityIdentifier("driveMoveTo")
+        }
+        if model.index.hasDriveCopy {
+            Button { transfer = Transfer(kind: .copy, items: [item]) } label: { Label("Copy to…", systemImage: "doc.on.doc") }
+                .accessibilityIdentifier("driveCopyTo")
+        }
         Button { nameText = item.name; naming = .rename(item) } label: { Label("Rename", systemImage: "pencil") }
+        Button { selecting = true; picked = [item.id] } label: { Label("Select", systemImage: "checkmark.circle") }
         Button(role: .destructive) { Task { await trash(item) } } label: { Label("Trash", systemImage: "trash") }
+    }
+
+    /// Copy or move into the folder of `chain`: the suite's notice, each item that did not go said; a move refused for
+    /// a name taken asks "Keep both"; a copy over the quota (507) or too big (413) is refused in the suite's words.
+    fileprivate func run(_ kind: Kind, _ list: [DriveItem], to chain: [DriveItem], rename: Bool = false) async {
+        guard let api = model.api, !list.isEmpty else { return }
+        let toId = chain.last?.id
+        let ids = list.map(\.id)
+        busy = kind == .copy ? String(localized: "Copying") : String(localized: "Moving"); progress = nil
+        defer { busy = nil }
+        do {
+            let r = kind == .copy ? try await api.driveCopy(ids: ids, toId: toId) : try await api.driveMove(ids: ids, toId: toId, rename: rename)
+            let clashed = (r.failed ?? []).filter { DriveCopyMoveResult.isNameClash($0.why) }.compactMap(\.name)
+            if kind == .move && !rename && !clashed.isEmpty {
+                clash = Clash(items: list.filter { clashed.contains($0.name) }, chain: chain, words: r.words)
+            } else {
+                notice = r.words.isEmpty ? nil : r.words
+            }
+            selecting = false; picked = []
+            tick += 1
+        } catch let e as APIError where kind == .move && !rename && e.status == 409 && DriveCopyMoveResult.isNameClash(e.message) {
+            clash = Clash(items: list, chain: chain, words: e.message)
+        } catch {
+            refusal = shownMessage(error)
+        }
     }
 
     private func load() async {

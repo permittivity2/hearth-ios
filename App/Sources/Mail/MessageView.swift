@@ -21,6 +21,15 @@ struct MessageView: View {
     @State private var moving = false
     /// A footer link of the account's own suite, handled in the app (`FooterLink`).
     @State private var footer: FooterSheet?
+    /// 0.8.0: the HTML's height, images loaded for this message, the text shown instead of the HTML.
+    @State private var htmlHeight: CGFloat = 60
+    @State private var remoteLoaded = false
+    @State private var plain = false
+    @State private var saver = AttachmentSaver()
+    @State private var sharing: Shareable?
+    @State private var inlineCache: [String: (Data, String)] = [:]
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         ScrollView {
@@ -35,27 +44,16 @@ struct MessageView: View {
                         Text(HearthDate.long(m.date)).font(.caption).foregroundStyle(Theme.secondaryText)
                     }
                     if let error { ErrorLine(message: error) }
-                    if let atts = m.attachments, !atts.isEmpty {
-                        VStack(alignment: .leading, spacing: 8) {
-                            ForEach(atts) { a in
-                                Button { Task { await open(a) } } label: {
-                                    HStack {
-                                        Image(systemName: "paperclip")
-                                        Text(a.name ?? String(localized: "attachment \(a.index)")).lineLimit(1)
-                                        Spacer()
-                                        if downloading == a.index { ProgressView() } else { Text(Bytes.format(a.size)).font(.caption).foregroundStyle(Theme.secondaryText) }
-                                    }
-                                }
-                                .accessibilityIdentifier("attachment-\(a.index)")
-                            }
-                        }
-                        .card()
+                    if !m.fileAttachments.isEmpty { attachments(m) }
+                    if let html = m.html, !html.isEmpty, !plain {
+                        htmlBody(m, html)
+                    } else {
+                        // links tappable: the suite's own (the block link, add to calendar) open in the app, others the browser
+                        Text(Self.linked(m.text ?? "")).textSelection(.enabled).font(.body)
+                            .tint(Theme.tint)
+                            .accessibilityIdentifier("messageText")
+                            .environment(\.openURL, OpenURLAction { url in handle(url, in: m) })
                     }
-                    // links tappable: the suite's own (the block link, add to calendar) open in the app, others the browser
-                    Text(Self.linked(m.text ?? "")).textSelection(.enabled).font(.body)
-                        .tint(Theme.tint)
-                        .accessibilityIdentifier("messageText")
-                        .environment(\.openURL, OpenURLAction { url in handle(url, in: m) })
                 }
                 .padding()
                 .frame(maxWidth: 820, alignment: .leading)
@@ -88,6 +86,12 @@ struct MessageView: View {
                             Button { Task { await archive() } } label: { Label("Archive", systemImage: "archivebox") }
                         }
                         Button { moving = true } label: { Label("Move", systemImage: "folder") }
+                        if m.html?.isEmpty == false {
+                            Button { plain.toggle() } label: {
+                                Label(plain ? "Show as formatted" : "Show as plain text", systemImage: plain ? "doc.richtext" : "text.alignleft")
+                            }
+                            .accessibilityIdentifier("plainToggle")
+                        }
                         Button(role: .destructive) { Task { await trash() } } label: { Label("Trash", systemImage: "trash") }
                     } label: { Image(systemName: "ellipsis.circle") }
                     .accessibilityLabel("More").accessibilityIdentifier("messageMore")
@@ -95,6 +99,14 @@ struct MessageView: View {
             }
         }
         .quickLookPreview($preview)
+        .sheet(item: $sharing) { s in
+            ActivityView(items: s.items).presentationDetents([.medium, .large]).ignoresSafeArea()
+        }
+        .alert("Saved to Drive", isPresented: Binding(get: { saver.saved != nil }, set: { if !$0 { saver.saved = nil } }), presenting: saver.saved) { saved in
+            // a switch to the Drive tab at that folder: not a screen pushed over the message
+            Button("Open in Drive") { model.openDrive(saved.chain) }.accessibilityIdentifier("openInDriveButton")
+            Button("OK", role: .cancel) {}
+        } message: { saved in Text(saved.words) }
         .sheet(item: $footer) { f in
             switch f.kind {
             case .block: BlockFromMessageSheet(message: f.message, link: f.url)
@@ -132,6 +144,123 @@ struct MessageView: View {
         case .external: return .systemAction
         }
         return .handled
+    }
+
+    /// The attachments a person sees as files (not the images the HTML shows): Open (Quick Look), Download (iOS's
+    /// share sheet: Save to Files, AirDrop, another app), Save to Drive; Save all to Drive for several.
+    private func attachments(_ m: MailMessage) -> some View {
+        let atts = m.fileAttachments
+        return VStack(alignment: .leading, spacing: 10) {
+            ForEach(atts) { a in
+                HStack(spacing: 14) {
+                    Button { Task { await open(a) } } label: {
+                        HStack {
+                            Image(systemName: "paperclip")
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(a.name ?? String(localized: "attachment \(a.index)")).lineLimit(1)
+                                Text(Bytes.format(a.size)).font(.caption).foregroundStyle(Theme.secondaryText)
+                            }
+                            Spacer(minLength: 4)
+                            if downloading == a.index { ProgressView() }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("attachment-\(a.index)")
+                    Button { Task { await open(a) } } label: { Image(systemName: "eye") }
+                        .accessibilityLabel("Open").accessibilityIdentifier("attachmentOpen-\(a.index)")
+                    Button { Task { await download(a) } } label: { Image(systemName: "square.and.arrow.down") }
+                        .accessibilityLabel("Download").accessibilityIdentifier("attachmentDownload-\(a.index)")
+                    if model.index.canUpload {
+                        Button { Task { await saver.save([a], uid: uid, mailbox: mailbox, model: model) } } label: { Image(systemName: "externaldrive.badge.plus") }
+                            .accessibilityLabel("Save to Drive").accessibilityIdentifier("attachmentToDrive-\(a.index)")
+                            .disabled(saver.busy != nil)
+                    }
+                }
+                .buttonStyle(.borderless)
+            }
+            if model.index.canUpload {
+                if atts.count > 1 {
+                    Button { Task { await saver.save(atts, uid: uid, mailbox: mailbox, model: model) } } label: {
+                        Label("Save all to Drive", systemImage: "externaldrive.badge.plus")
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(saver.busy != nil)
+                    .accessibilityIdentifier("saveAllToDrive")
+                }
+                Text("Saved into \(model.attachmentFolderName) (Settings, Attachment folder).").font(.caption2).foregroundStyle(Theme.secondaryText)
+            }
+            if let busy = saver.busy {
+                HStack { ProgressView(value: saver.progress).frame(maxWidth: 140); Text(busy).font(.footnote).lineLimit(1) }
+                    .accessibilityIdentifier("attachmentProgress")
+            }
+            if let e = saver.error { ErrorLine(message: e).accessibilityIdentifier("attachmentError") }
+        }
+        .card()
+    }
+
+    /// The HTML, sandboxed (`HTMLMailView`); "Load images" when it asks for anything from the internet.
+    @ViewBuilder private func htmlBody(_ m: MailMessage, _ html: String) -> some View {
+        let sender = HTMLMail.senderKey(m)
+        let account = model.active?.id ?? "-"
+        let allowed = remoteLoaded || RemoteImages.allowed(sender, account: account)
+        if !allowed && HTMLMail.hasRemoteContent(html) {
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Images from the internet are not shown (a sender may learn you opened the mail).", systemImage: "photo.badge.exclamationmark")
+                    .font(.footnote).foregroundStyle(Theme.secondaryText)
+                    .accessibilityIdentifier("remoteImagesBar")
+                HStack(spacing: 16) {
+                    Button("Load images") { remoteLoaded = true }.accessibilityIdentifier("loadImagesButton")
+                    if let sender {
+                        Button("Always from \(sender)") { RemoteImages.allow(sender, account: account); remoteLoaded = true }
+                            .lineLimit(1)
+                            .accessibilityIdentifier("alwaysImagesButton")
+                    }
+                }
+                .font(.footnote.weight(.semibold))
+                .buttonStyle(.borderless)
+            }
+            .card()
+        }
+        HTMLMailView(html: html, allowRemote: allowed, dark: scheme == .dark,
+                     inline: { cid in await inlineImage(cid, m) },
+                     onLink: { url in
+                         if case .external = FooterLink.classify(url, baseDomain: model.baseDomain) { openURL(url) } else { _ = handle(url, in: m) }
+                     },
+                     height: $htmlHeight)
+            .frame(height: max(htmlHeight, 40))
+            .frame(maxWidth: .infinity)
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+        if m.htmlTruncated?.wrappedValue == true {
+            Text("This message is long: the rest was cut. Show as plain text for all of its text.").font(.caption).foregroundStyle(Theme.secondaryText)
+        }
+    }
+
+    /// An inline image's bytes by its Content-ID (mail-attachment by the part's index), kept while the message is open.
+    private func inlineImage(_ cid: String, _ m: MailMessage) async -> (Data, String)? {
+        if let hit = inlineCache[cid] { return hit }
+        guard let api = model.api, let a = HTMLMail.attachment(for: cid, in: m.attachments ?? []) else { return nil }
+        let dest = FileManager.default.temporaryDirectory.appendingPathComponent("cid-\(uid)-\(a.index)")
+        guard (try? await api.downloadAttachment(uid: uid, index: a.index, mailbox: mailbox, to: dest)) != nil,
+              let data = try? Data(contentsOf: dest) else { return nil }
+        try? FileManager.default.removeItem(at: dest)
+        let hit = (data, a.type ?? "application/octet-stream")
+        inlineCache[cid] = hit
+        return hit
+    }
+
+    /// Download: iOS has no Downloads folder of its own; the file goes to the share sheet (Save to Files, AirDrop,
+    /// another app). Open is its own button.
+    private func download(_ a: MailAttachment) async {
+        guard let api = model.api else { return }
+        downloading = a.index
+        defer { downloading = nil }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("dl-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dest = dir.appendingPathComponent(Files.safeName(a.name ?? "attachment-\(a.index)"))
+        do {
+            _ = try await api.downloadAttachment(uid: uid, index: a.index, mailbox: mailbox, to: dest)
+            sharing = Shareable(items: [dest])
+        } catch { self.error = shownMessage(error) }
     }
 
     private func load() async {

@@ -34,6 +34,18 @@ final class AppModel {
     var tabOrderTick = 0
     /// A message a notification's tap asked for: the mail list of its account opens it.
     var openRequest: MailNotificationRoute?
+    /// The tab on screen (0.8.0: in the model, so an action switches tabs -- "Open in Drive", "Add to Notes and edit").
+    var selectedTab = "mail"
+    /// Bumped for a tab each time it is chosen: its screens are built afresh, so a tab always opens at its root.
+    var tabGeneration: [String: Int] = [:]
+    /// The folder Drive opens at the next time it is chosen (the chain from the top).
+    var driveRoute: DriveRoute?
+    /// The note Notes opens at the next time it is chosen (and whether in the editor).
+    var notesRoute: NotesRoute?
+    /// A short line over the tab bar for a moment ("Added to Notes").
+    var toast: String?
+    /// The calendar AI's suggestions, per account, for the mail list's long press (`calendar-suggestions`).
+    var mailSuggestions: [String: [CalSuggestion]] = [:]
     /// Light, dark or as the system is (Settings).
     var appearance: Appearance = Appearance(stored: UserDefaults.standard.string(forKey: Appearance.key)) {
         didSet { UserDefaults.standard.set(appearance.rawValue, forKey: Appearance.key) }
@@ -71,7 +83,7 @@ final class AppModel {
             sessionStore.removeAllAccounts()
             rootCache.clearAll()
             for k in ["lockEnabled", "notifyNewMail", Appearance.key, SignInMode.key, Self.activeKey] { UserDefaults.standard.removeObject(forKey: k) }
-            for k in UserDefaults.standard.dictionaryRepresentation().keys where k.hasPrefix("tabOrder:") || k.hasPrefix("mailFilter:") { UserDefaults.standard.removeObject(forKey: k) }
+            for k in UserDefaults.standard.dictionaryRepresentation().keys where k.hasPrefix("tabOrder:") || k.hasPrefix("mailFilter:") || k.hasPrefix("attachmentFolder:") || k.hasPrefix("remoteImages:") { UserDefaults.standard.removeObject(forKey: k) }
             try? FileManager.default.removeItem(at: LocalContactsStore.defaultFolder)
         }
         // `-HearthDemoAccounts` (the UI tests, with -HearthSimulateOffline): two attached accounts with copies of their
@@ -83,7 +95,8 @@ final class AppModel {
         if args.contains("-HearthDemoSuite") {
             let c = rootCache.scoped(DemoAccounts.first.id)
             var i = c.get(Cache.indexKey, as: AbilityIndex.self)?.value ?? AbilityIndex()
-            i.abilities = i.abilities.filter { $0.id != "calendar-add" } + DemoSuiteProtocol.abilities
+            let replaced = Set(["calendar-add"] + DemoSuiteProtocol.abilities080.map(\.id))
+            i.abilities = i.abilities.filter { !replaced.contains($0.id) } + DemoSuiteProtocol.abilities + DemoSuiteProtocol.abilities080
             c.put(Cache.indexKey, i)
             var card = c.get(ContactsQueue.cardKey("ann"), as: Contact.self)?.value
             card?.hasPhoto = true
@@ -432,6 +445,7 @@ final class AppModel {
         guard context(route.account) != nil else { return }
         switchTo(route.account)
         openRequest = route
+        choose(tab: "mail")
     }
 
     // MARK: outbox

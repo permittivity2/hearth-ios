@@ -203,7 +203,19 @@ struct EventEditTarget: Identifiable {
     /// A new event filled in (from a message: its subject and text).
     var title: String?
     var notes: String?
+    /// 0.8.0, from a message: the start the rules or the AI found, a whole day, where.
+    var start: Date?
+    var allDay: Bool?
+    var location: String?
+    /// The calendar AI's suggestion this completes ("Edit calendar entry"): saved with save-suggestion.
+    var suggestion: String?
     init(newOn day: Date) { self.day = day; scope = .new }
+    /// A new event as a message fills it (`EventPrefill`).
+    init(prefill p: EventPrefill) {
+        scope = .new
+        day = Calendar.current.startOfDay(for: p.start ?? Date())
+        title = p.title; notes = p.notes; start = p.start; allDay = p.allDay; location = p.location; suggestion = p.suggestion
+    }
     init(event: CalEvent, scope: Scope) { self.event = event; self.scope = scope }
 }
 
@@ -242,7 +254,7 @@ struct EventEditor: View {
                 Section {
                     TextField("Title", text: $title).accessibilityIdentifier("eventTitleField")
                     TextField("Location", text: $location).accessibilityIdentifier("eventLocationField")
-                    if target.scope != .occurrence && cm.calendars.count > 1 && (target.scope == .new || model.index.abilities.isEmpty || model.index.hasGuests) {
+                    if target.suggestion == nil && target.scope != .occurrence && cm.calendars.count > 1 && (target.scope == .new || model.index.abilities.isEmpty || model.index.hasGuests) {
                         Picker("Calendar", selection: $calendar) {
                             ForEach(cm.calendars) { c in Text(c.title).tag(c.slug) }
                         }
@@ -264,7 +276,7 @@ struct EventEditor: View {
                         }
                     DatePicker("Ends", selection: $end, in: start..., displayedComponents: allDay ? .date : [.date, .hourAndMinute])
                         .accessibilityIdentifier("eventEnd")
-                    if target.scope != .occurrence {
+                    if target.scope != .occurrence && target.suggestion == nil {
                         Picker("Repeat", selection: $repeatRule) {
                             Text("Never").tag("none")
                             Text("Every day").tag("daily")
@@ -280,8 +292,11 @@ struct EventEditor: View {
                     else if target.scope == .series { Text("Every occurrence of the series changes. A new start or repeat makes the series whole again: occurrences changed or deleted one by one go back to the rule.") }
                 }
                 .hearthRow()
-                if showsGuests && target.scope != .occurrence { guestsSection }
-                if showsGuests { remindersSection }
+                if showsGuests && target.scope != .occurrence && target.suggestion == nil { guestsSection }
+                if showsGuests && target.suggestion == nil { remindersSection }
+                if target.suggestion != nil {
+                    Section { EmptyView() } footer: { Text("The suite's calendar AI proposed this from the message; Save puts it in your first calendar as you see it here.") }
+                }
                 Section("Notes") {
                     TextField("Notes", text: $notes, axis: .vertical).lineLimit(3...10).accessibilityIdentifier("eventNotesField")
                 }
@@ -389,11 +404,12 @@ struct EventEditor: View {
     }
 
     private var navTitle: LocalizedStringKey {
+        if target.suggestion != nil { return "Edit calendar entry" }
         switch target.scope {
-        case .new: "New event"
-        case .single: "Edit event"
-        case .series: "Edit series"
-        case .occurrence: "Edit this event"
+        case .new: return "New event"
+        case .single: return "Edit event"
+        case .series: return "Edit series"
+        case .occurrence: return "Edit this event"
         }
     }
 
@@ -426,6 +442,12 @@ struct EventEditor: View {
             end = start.addingTimeInterval(3600)
             title = target.title ?? ""
             notes = target.notes ?? ""
+            location = target.location ?? ""
+            allDay = target.allDay ?? false
+            if let s = target.start {
+                start = s
+                end = allDay ? s : s.addingTimeInterval(3600)
+            }
         }
         // the onChange of the filling in comes after this pass
         DispatchQueue.main.async { ready = true }
@@ -449,6 +471,10 @@ struct EventEditor: View {
         let (s, e) = times()
         do {
             switch target.scope {
+            case .new where target.suggestion != nil:
+                try await api.saveSuggestion(target.suggestion!, edits: SuggestionEdits(title: title.trimmingCharacters(in: .whitespaces), start: s, end: e,
+                                                                                        location: location, allDay: allDay, description: notes))
+                cm.notice = String(localized: "Saved to your calendar.")
             case .new:
                 input.calendar = calendar.isEmpty ? nil : calendar
                 input.title = title.trimmingCharacters(in: .whitespaces)

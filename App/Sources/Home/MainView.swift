@@ -9,7 +9,13 @@ import HearthCache
 /// Chat, Calendar, Drive, Contacts, Notes, Settings by default; the app opens on Mail whatever the order.
 struct MainView: View {
     @Environment(AppModel.self) private var model
-    @State private var tab = "mail"
+
+    /// Every choice of a tab -- another one, or the one open -- shows it at its root (`AppModel.choose`): the tab's
+    /// screens are built afresh, so a message left open, a folder deep in the drive or a note behind an editor is not
+    /// what a tap on the tab shows; the tab's lists come from the copy on the device at once.
+    private var tab: Binding<String> {
+        Binding(get: { model.selectedTab }, set: { model.choose(tab: $0) })
+    }
 
     var body: some View {
         Group {
@@ -17,7 +23,14 @@ struct MainView: View {
             // screen's own box and title go
             if #available(iOS 18.0, *), UIDevice.current.userInterfaceIdiom == .pad { tabs18 } else { tabs17 }
         }
-        .onChange(of: model.openRequest, initial: true) { _, r in if r != nil { tab = "mail" } }
+        .overlay { ToastOverlay() }
+        .overlay(alignment: .topLeading) {
+            // the UI tests read which tab the model holds (a demo run only)
+            if AppModel.isDemo {
+                Text("\(model.selectedTab)-\(model.tabGeneration[model.selectedTab, default: 0])").font(.system(size: 1)).opacity(0.02)
+                    .accessibilityIdentifier("tabState").allowsHitTesting(false)
+            }
+        }
         .sheet(isPresented: Binding(get: { model.showModifyDomains }, set: { model.showModifyDomains = $0 })) {
             ModifyDomainsView()
         }
@@ -39,36 +52,80 @@ struct MainView: View {
         var bar = Array(plain.prefix(4))
         var rest = Array(plain.dropFirst(4))
         if rest.count == 1 { bar += rest; rest = [] }
-        return TabView(selection: $tab) {
+        let sel = model.selectedTab
+        // a tab past the bar's four (Drive by "Open in Drive", say) is the More tab with that page on top
+        let moreTab = Binding<String>(get: { rest.contains(model.selectedTab) ? "more" : model.selectedTab }, set: { model.choose(tab: $0) })
+        let moreKey = rest.contains(sel) ? "\(sel)-\(model.tabGeneration[sel, default: 0])" : "more-\(model.tabGeneration["more", default: 0])"
+        return TabView(selection: moreTab) {
             ForEach(bar, id: \.self) { id in
-                Tab(TabCatalog.title(id), systemImage: TabCatalog.icon(id), value: id) { TabCatalog.view(id) }
+                Tab(TabCatalog.title(id), systemImage: TabCatalog.icon(id), value: id) { TabCatalog.view(id).id(model.tabGeneration[id, default: 0]) }
                     .badge(id == "mail" ? model.mail.inboxUnread : 0)
             }
             if !rest.isEmpty {
-                Tab("More", systemImage: "ellipsis.circle", value: "more") { PadMore(pages: rest) }
+                Tab("More", systemImage: "ellipsis.circle", value: "more") { PadMore(pages: rest, first: rest.contains(sel) ? sel : nil).id(moreKey) }
             }
             if all.contains("search") {
-                Tab("Search", systemImage: "magnifyingglass", value: "search", role: .search) { SearchView() }
+                Tab("Search", systemImage: "magnifyingglass", value: "search", role: .search) { SearchView().id(model.tabGeneration["search", default: 0]) }
             }
         }
         .tabViewStyle(.sidebarAdaptable)
         .id(all.joined(separator: ","))
     }
 
-    /// An iPhone (and iOS 17): the bar shows the first four of the person's order and More (the rest).
+    /// An iPhone (and iOS 17): the bar shows the first four of the person's order and More (the rest). More is the
+    /// app's own (0.8.0), not UIKit's: UIKit's never told SwiftUI which of its pages was chosen, so a page under it
+    /// kept the screen it was left on (a folder deep in the drive) -- now every choice goes through the model.
     private var tabs17: some View {
         let order = self.order
-        return TabView(selection: $tab) {
-            ForEach(order, id: \.self) { id in
+        let bar = order.count > 5 ? Array(order.prefix(4)) : order
+        let rest = order.count > 5 ? Array(order.dropFirst(4)) : []
+        let sel = model.selectedTab
+        let selection = Binding<String>(get: { rest.contains(model.selectedTab) ? "more" : model.selectedTab }, set: { model.choose(tab: $0) })
+        let moreKey = rest.contains(sel) ? "\(sel)-\(model.tabGeneration[sel, default: 0])" : "more-\(model.tabGeneration["more", default: 0])"
+        return TabView(selection: selection) {
+            ForEach(bar, id: \.self) { id in
                 TabCatalog.view(id)
+                    .id(model.tabGeneration[id, default: 0])
                     .tabItem { Label(TabCatalog.title(id), systemImage: TabCatalog.icon(id)) }
                     .tag(id)
                     .badge(id == "mail" ? model.mail.inboxUnread : 0)
-                    .background(MoreEditHider().frame(width: 0, height: 0))
+            }
+            if !rest.isEmpty {
+                PhoneMore(pages: rest)
+                    .id(moreKey)
+                    .tabItem { Label("More", systemImage: "ellipsis") }
+                    .tag("more")
+                    .badge(rest.contains("mail") ? model.mail.inboxUnread : 0)
             }
         }
         // a new order builds the bar afresh: iOS 26's tab bar controller kept its old order when only moved
         .id(order.joined(separator: ","))
+    }
+}
+
+/// An iPhone's More: the tabs past the bar's four in the person's order, as a list; a page chosen fills the tab
+/// (the More tab tapped again: the list).
+struct PhoneMore: View {
+    @Environment(AppModel.self) private var model
+    let pages: [String]
+    var body: some View {
+        if pages.contains(model.selectedTab) {
+            TabCatalog.view(model.selectedTab)
+        } else {
+            NavigationStack {
+                List {
+                    ForEach(pages, id: \.self) { id in
+                        Button { model.choose(tab: id) } label: {
+                            Label(TabCatalog.title(id), systemImage: TabCatalog.icon(id)).foregroundStyle(.primary)
+                        }
+                        .hearthRow()
+                        .accessibilityIdentifier("more-\(id)")
+                    }
+                }
+                .hearthList()
+                .navigationTitle("More")
+            }
+        }
     }
 }
 
@@ -128,23 +185,6 @@ enum TabCatalog {
     }
 }
 
-/// iPhone: More's own Edit (UIKit's rearranging) is turned off -- it would move the tabs behind SwiftUI's back and
-/// not be kept; the order is set in Settings, Tab order, and kept per account.
-private struct MoreEditHider: UIViewControllerRepresentable {
-    func makeUIViewController(context: Context) -> Controller { Controller() }
-    func updateUIViewController(_ c: Controller, context: Context) {}
-    final class Controller: UIViewController {
-        override func viewDidAppear(_ animated: Bool) {
-            super.viewDidAppear(animated)
-            var p: UIViewController? = parent
-            while let v = p {
-                if let t = v as? UITabBarController { t.customizableViewControllers = []; return }
-                p = v.parent
-            }
-        }
-    }
-}
-
 /// A tab's navigation stack. Under an iPhone's More (Chat and Settings: six tabs) More's own navigation bar is hidden
 /// while the tab is on screen -- it would stand above the tab's own bar as a second one; tapping More again goes back
 /// to its list.
@@ -194,6 +234,7 @@ private struct MoreBarHider: UIViewControllerRepresentable {
 struct PadMore: View {
     let pages: [String]
     @State private var page: String?
+    init(pages: [String], first: String? = nil) { self.pages = pages; _page = State(initialValue: first) }
     var body: some View {
         let shown = page.flatMap { pages.contains($0) ? $0 : nil } ?? pages.first ?? "settings"
         VStack(spacing: 0) {

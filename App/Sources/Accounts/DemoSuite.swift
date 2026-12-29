@@ -56,7 +56,9 @@ final class DemoSuiteProtocol: URLProtocol, @unchecked Sendable {
             return Self.route(method, path, q, body)
         }
         guard let (status, obj) = answer else { return offline() }
-        if let data = obj as? Data {
+        if let b = obj as? Bytes {
+            reply(status, b.data, type: b.type)
+        } else if let data = obj as? Data {
             reply(status, data, type: "image/png")
         } else {
             let data = (obj as? RawJSON)?.data ?? ((try? JSONSerialization.data(withJSONObject: obj)) ?? Data("{}".utf8))
@@ -110,6 +112,7 @@ final class DemoSuiteProtocol: URLProtocol, @unchecked Sendable {
     }
 
     static func route(_ method: String, _ path: String, _ q: [String: String], _ body: Data) -> (Int, Any)? {
+        if let r = route080(method, path, q, body) { return r }
         let parts = path.split(separator: "/").map(String.init)   // api v1 ...
         switch (method, path) {
         case ("GET", "/api/v1/mail/messages/100"): return (200, message)

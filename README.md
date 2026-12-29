@@ -90,8 +90,8 @@ App Store build, no IPA.
   at opens offline. (0.7.0: guests, reminders, invitations, calendar edits -- see below.)
 - **The tabs in your order** (0.7.0): Search, Mail, Chat, Calendar, Drive, Contacts, Notes, then Settings by default;
   Settings, **Tab order** moves any of them (drag with Edit, or the arrows), kept per account on this device; Back to
-  the standard order. An iPhone's bar shows the first four and More the rest (UIKit's own More > Edit is switched off:
-  it would not be kept); an iPad's top bar shows the first four besides Search (its icon at the bar's end, where iOS
+  the standard order. An iPhone's bar shows the first four and More the rest (since 0.8.0 the app's own More: a list of the rest, a
+  page chosen fills the tab, More tapped again shows the list -- UIKit's never told the app which page was chosen); an iPad's top bar shows the first four besides Search (its icon at the bar's end, where iOS
   puts a search tab), More the rest under a switch. The app always opens on Mail. Tabs appear only where the suite's
   index lists them. Search opens a contact or an event hit in the app (by the hit's own handles since hearthd 0.120.0).
 - **0.7.0 (hearthd 0.120.0)**: **reply-from** defaults to mail-read's `reply_from` (the suite's reply identity)
@@ -121,6 +121,32 @@ App Store build, no IPA.
   Developer Program's Team ID and are not built: the suite would serve `/.well-known/apple-app-site-association` on
   `login.<bd>` and `calendar.<bd>` naming `<TeamID>.com.silverliningsllc.hearth` with the paths `/block/*` and
   `/app/m/*`, and the app would carry the Associated Domains entitlement `applinks:login.<bd>`, `applinks:calendar.<bd>`.
+- **0.8.0 (hearthd 0.123.0)**: **every tab opens at its root** -- a tap on a tab, on the tab already open, or an
+  action that switches tabs builds that tab afresh from the copy on the device (a message left open, a folder deep
+  in the drive, a note behind its editor are not what the next tap shows). **Drive: Move to… and Copy to…** on a row
+  (its menu or a swipe right) and for several at once (Select): a folder picker walked down from the top with New
+  folder and "Move here" / "Copy here", folders included (`drive-move` with `to_id`, `drive-copy`); the suite's
+  notice and each item that did not go; a move into a folder holding that name asks "Keep both" (`on_conflict=rename`:
+  "a (2).jpg"); a copy over the quota (507) or too big (413) is refused in the suite's sentence. **Attachments**:
+  each has Open (Quick Look), Download (iOS's share sheet: Save to Files, AirDrop, another app -- iOS has no Downloads
+  folder) and **Save to Drive**; **Save all to Drive** for several; into Settings' **Attachment folder** (default
+  "Email Attachments" at the top, made when missing with `drive-mkdir`); an upload replaces a file of the same name,
+  so the app numbers them itself ("menu (2).pdf"); big files in parts; then **Open in Drive** switches to the Drive tab
+  at that folder. **HTML mail** (mail-read's `html`): shown in a sandboxed web view -- JavaScript off, no storage,
+  scripts, forms, frames and event attributes stripped, remote images and styles blocked by the page's own
+  Content-Security-Policy until **Load images** (this message) or **Always from <sender>** (kept per account), one-pixel
+  and hidden images dropped, `cid:` images fetched by the app (mail-attachment by the part's `content_id`; such parts
+  are not listed as files), links handed to the app's link handling (the suite's own in the app, the rest to the
+  browser), sized to the width, dark when the device is and the mail sets no colours of its own; "Show as plain text"
+  in the message's menu; a cut-short HTML (`html_truncated`) says so; an older suite: the text as before. **Unread**
+  asks the suite (`mail-list unseen=1`) where it can, the device's copy filtered otherwise. **Settings > Your space**:
+  mail and drive used, the limit, whose limit it is ("Your own limit", "The suite's default limit", "No limit") and a
+  bar (the `account` answer's `space`). **A long press on a message**: Add to Notes; Add to Notes and edit (Notes
+  opens in the editor on the new note); Create calendar entry (the subject as the title, the sender and the start of
+  the text as notes, a date and time found by rules without AI -- "tomorrow 3pm", "31 Dec", "Friday 2 pm", "12/31",
+  else the next hour; nothing saved until Save) or, when the suite's calendar AI has a suggestion for that message
+  (`calendar-suggestions` matched by `message_id`, else folder and uid), **Edit calendar entry**: the proposal in the
+  editor, saved with `save-suggestion` and the fields as edited.
 - **The connect link** `https://account.<bd>/app/connect?u=<email>` and `hearth://connect?bd=<bd>&u=<email>` fill
   the suite and the address; the address goes to the login as `login_hint`. The QR scanner (VisionKit) reads the
   same link. Typing the base domain works too. See `docs/connect-link.md`.
