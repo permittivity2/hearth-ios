@@ -199,3 +199,24 @@ extension HearthUITests {
         }
     }
 }
+
+extension HearthUITests {
+    /// Live, iPhone: in the Trash a swipe left shows "Delete for good" and does nothing by itself (no full swipe).
+    func test66_trashSwipeAsksLive() throws {
+        let app = launch()
+        try requireSignedIn(app)
+        guard isPhone, let subj = env["HEARTH_V9_TRASHED"], !subj.isEmpty else { throw XCTSkip("iPhone with HEARTH_V9_TRASHED only") }
+        tab(app, "Mail")
+        app.buttons["folderMenu"].firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Trash'")).firstMatch.tap()
+        let r = row(app, subj)
+        XCTAssertTrue(r.waitForExistence(timeout: 20), describe(app))
+        r.swipeLeft()
+        sleep(2)
+        let b = app.buttons["swipeTrash"].firstMatch
+        print("V9-PROOF trash-swipe-button=\(b.exists ? b.label : "-") row-still-there=\(r.exists)")
+        shot("510-live-trash-asks")
+        XCTAssertTrue(r.exists, describe(app))
+        XCTAssertTrue(b.exists && b.label.contains("Delete for good"), describe(app))
+    }
+}

@@ -167,6 +167,8 @@ struct MailList: View {
     }
 
     private var isArchive: Bool { mailbox == model.mail.archiveFolder }
+    /// The Trash itself: a delete there is for good.
+    private var isTrash: Bool { model.mail.trashFolder(from: mailbox) == nil }
 
     /// A message shown beside the list (an iPad) that leaves the list is no longer shown.
     private func leaving(_ uids: [Int64]) {
@@ -276,8 +278,9 @@ struct MailList: View {
             .hearthRow()
             // the person's swipe actions (Settings > Mail > Swipe actions; right = Archive, left = Trash by default):
             // the revealed button acts on a tap, a full swipe acts at once; a move says so with Undo (`MailBar`)
-            .swipeActions(edge: .leading, allowsFullSwipe: true) { swipeButton(model.swipeRight, h, edge: "right") }
-            .swipeActions(edge: .trailing, allowsFullSwipe: true) { swipeButton(model.swipeLeft, h, edge: "left") }
+            // (in the Trash a trash is for good: only a tap on "Delete for good" does it, never a full swipe)
+            .swipeActions(edge: .leading, allowsFullSwipe: !(isTrash && model.swipeRight == .trash)) { swipeButton(model.swipeRight, h, edge: "right") }
+            .swipeActions(edge: .trailing, allowsFullSwipe: !(isTrash && model.swipeLeft == .trash)) { swipeButton(model.swipeLeft, h, edge: "left") }
             .contextMenu {
                 Button("Select", systemImage: "checkmark.circle") { editing = true; picked = [h.uid]; model.mailBar = nil }
                 if isDrafts {
@@ -319,9 +322,11 @@ struct MailList: View {
                     .tint(.green)
                     .accessibilityIdentifier("archiveConfirm")
             case .trash:
-                Button(role: .destructive) { perform(.trash, h) } label: { Label("Trash", systemImage: "trash") }
-                    .tint(.red)
-                    .accessibilityIdentifier("swipeTrash")
+                Button(role: .destructive) { perform(.trash, h) } label: {
+                    if isTrash { Label("Delete for good", systemImage: "trash.slash") } else { Label("Trash", systemImage: "trash") }
+                }
+                .tint(.red)
+                .accessibilityIdentifier("swipeTrash")
             case .readUnread:
                 Button { perform(.readUnread, h) } label: {
                     Label(h.isSeen ? "Unread" : "Read", systemImage: h.isSeen ? "envelope.badge" : "envelope.open")

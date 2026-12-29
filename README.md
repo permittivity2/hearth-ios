@@ -148,7 +148,8 @@ App Store build, no IPA.
   (`calendar-suggestions` matched by `message_id`, else folder and uid), **Edit calendar entry**: the proposal in the
   editor, saved with `save-suggestion` and the fields as edited.
 - **0.9.0 (hearthd 0.124.0)**: **archive by swipe, robust**: a swipe right archives (a short swipe shows Archive, a
-  tap does it; a full swipe does it at once), a swipe left trashes; each confirmed move says "Archived" / "Moved to
+  tap does it; a full swipe does it at once), a swipe left trashes (in the Trash itself it shows "Delete for good"
+  and only a tap does it -- no full swipe, no Undo); each confirmed move says "Archived" / "Moved to
   Trash" with **Undo** over the tab bar (`mail-move` of the `new_uid` back; the row comes back at once and the list
   scrolls to it); a refusal is put back and said in the suite's words (in the list and the bar); a message the suite
   confirmed moved out of a folder never comes back with a late or stale list answer (remembered per folder by UID);
