@@ -130,8 +130,8 @@ struct BlockedAddressesView: View {
         .searchable(text: $query, prompt: "Search blocked addresses")
         .refreshable { await load() }
         .task { await load() }
-        .confirmationDialog("Let mail to \(confirmUnblock?.address ?? "") through again?", isPresented: Binding(get: { confirmUnblock != nil }, set: { if !$0 { confirmUnblock = nil } }), titleVisibility: .visible) {
-            Button("Unblock") { if let b = confirmUnblock { Task { await unblock(b) } } }.accessibilityIdentifier("confirmUnblock")
+        .confirmationDialog("Let mail to \(confirmUnblock?.address ?? "") through again?", isPresented: Binding(get: { confirmUnblock != nil }, set: { if !$0 { confirmUnblock = nil } }), titleVisibility: .visible, presenting: confirmUnblock) { item in
+            Button("Unblock") { Task { await unblock(item) } }.accessibilityIdentifier("confirmUnblock")
         }
     }
 
@@ -427,8 +427,8 @@ struct AIApprovalsView: View {
         .refreshable { await load() }
         .task { await load() }
         .sheet(item: $reading) { c in AINoticeSheet(consent: c) { await agree(c) } }
-        .confirmationDialog("Withdraw from \(confirmWithdraw?.name ?? "")? Nothing more is sent for it; what was sent is not recalled.", isPresented: Binding(get: { confirmWithdraw != nil }, set: { if !$0 { confirmWithdraw = nil } }), titleVisibility: .visible) {
-            Button("Withdraw", role: .destructive) { if let c = confirmWithdraw { Task { await withdraw(c) } } }.accessibilityIdentifier("confirmWithdraw")
+        .confirmationDialog("Withdraw from \(confirmWithdraw?.name ?? "")? Nothing more is sent for it; what was sent is not recalled.", isPresented: Binding(get: { confirmWithdraw != nil }, set: { if !$0 { confirmWithdraw = nil } }), titleVisibility: .visible, presenting: confirmWithdraw) { item in
+            Button("Withdraw", role: .destructive) { Task { await withdraw(item) } }.accessibilityIdentifier("confirmWithdraw")
         }
     }
 

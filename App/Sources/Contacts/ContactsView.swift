@@ -393,8 +393,8 @@ struct ContactsTrashView: View {
             .confirmationDialog("Delete all \(items.count) contacts in the trash for good? They cannot be brought back.", isPresented: $confirmEmpty, titleVisibility: .visible) {
                 Button("Empty the trash", role: .destructive) { Task { await emptyTrash() } }.accessibilityIdentifier("confirmEmptyTrash")
             }
-            .confirmationDialog("Delete \(confirmDestroy?.displayName ?? "") for good? It cannot be brought back.", isPresented: Binding(get: { confirmDestroy != nil }, set: { if !$0 { confirmDestroy = nil } }), titleVisibility: .visible) {
-                Button("Delete for good", role: .destructive) { if let c = confirmDestroy { Task { await destroy(c) } } }.accessibilityIdentifier("confirmDestroy")
+            .confirmationDialog("Delete \(confirmDestroy?.displayName ?? "") for good? It cannot be brought back.", isPresented: Binding(get: { confirmDestroy != nil }, set: { if !$0 { confirmDestroy = nil } }), titleVisibility: .visible, presenting: confirmDestroy) { item in
+                Button("Delete for good", role: .destructive) { Task { await destroy(item) } }.accessibilityIdentifier("confirmDestroy")
             }
             .safeAreaInset(edge: .bottom) {
                 if let days { Text("Contacts stay in the trash for \(days) days.").font(.footnote).foregroundStyle(Theme.secondaryText).padding(8) }

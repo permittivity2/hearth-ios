@@ -60,10 +60,10 @@ struct InvitationsView: View {
             }
             .task(id: showAll) { await load() }
             .refreshable { await load() }
-            .alert("No calendar yet", isPresented: Binding(get: { needsCalendar != nil }, set: { if !$0 { needsCalendar = nil } })) {
-                Button("Make a calendar") { if let (inv, a) = needsCalendar { Task { await makeCalendarAndAnswer(inv, a) } } }
+            .alert("No calendar yet", isPresented: Binding(get: { needsCalendar != nil }, set: { if !$0 { needsCalendar = nil } }), presenting: needsCalendar) { pending in
+                Button("Make a calendar") { Task { await makeCalendarAndAnswer(pending.0, pending.1) } }
                 Button("Cancel", role: .cancel) {}
-            } message: { Text("Yes and Maybe put the event in one of your calendars, and you have none. Make one called Calendar and answer?") }
+            } message: { _ in Text("Yes and Maybe put the event in one of your calendars, and you have none. Make one called Calendar and answer?") }
         }
     }
 
