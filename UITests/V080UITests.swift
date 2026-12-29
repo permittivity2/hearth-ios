@@ -311,7 +311,7 @@ extension HearthUITests {
         app.alerts.buttons["OK"].firstMatch.tap()
         // Drive: a folder, Copy to it, then Move with the name taken -- Keep both
         tab(app, "Drive")
-        let folder = "ios8-\(s)"
+        let folder = "8-ios-\(s)"
         app.buttons["driveAddMenu"].firstMatch.tap()
         app.buttons["newFolderButton"].firstMatch.tap()
         let nf = app.alerts.textFields.firstMatch
