@@ -164,6 +164,16 @@ App Store build, no IPA.
   long press) instead of the whole list; uploads and Save to Drive ask the suite to number a name already there
   (`on_conflict=rename`, decided at the finish of an upload in parts) -- the app's own numbering stays for an older
   suite. Every new field is sent only to a suite whose ability index lists it.
+- **0.10.0 (hearthd 0.126.0)**: **HTML mail the way Roundcube shows it**: remote content (images, styles, fonts,
+  media) is blocked until Allow -- an amber bar "To protect your privacy remote content has been blocked." with
+  Allow, Allow once and Always allow from <sender>; blocked images keep their size as neutral boxes; tracking
+  pixels never load, even after Allow; a WebKit content rule list blocks every remote load until Allow. **Settings,
+  Mail: reading**: Remote content Never / From my contacts / From trusted senders (default) / Always, Trusted
+  senders, Show messages as HTML / Plain text. Under the sender: Details, Headers, Plain text / HTML. Outside links
+  open after a sheet that names the host and takes tracking parameters (utm_*, fbclid, gclid, ...) off. **The
+  entire email** (when the suite lists `mail-raw|mail-part|mail-headers`): Headers as received or decoded
+  (searchable, Copy), View source with the SHA-256 checked against the suite's `X-Hearth-Sha256` and every MIME
+  part, Save as .eml, Forward as attachment. Parity: Hearth for Android 0.14.0.
 - **The connect link** `https://account.<bd>/app/connect?u=<email>` and `hearth://connect?bd=<bd>&u=<email>` fill
   the suite and the address; the address goes to the login as `login_hint`. The QR scanner (VisionKit) reads the
   same link. Typing the base domain works too. See `docs/connect-link.md`.
