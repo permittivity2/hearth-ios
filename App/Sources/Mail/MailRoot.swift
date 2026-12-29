@@ -71,7 +71,8 @@ struct MailRoot: View {
                 MessageView(mailbox: selection.mailbox, uid: selection.uid, folders: folders, compose: $compose) {
                     self.selection = nil
                 }
-                .id(selection)
+                // a change of Settings' Remote content or Show messages as opens it afresh
+                .id("\(selection)|\(model.remotePolicy.rawValue)|\(model.showAs.rawValue)")
             } else {
                 EmptyState(systemImage: "envelope.open", text: "No message selected")
             }

@@ -30,6 +30,11 @@ extension HearthUITests {
     }
 
     func openAmazon(_ app: XCUIApplication) {
+        // an iPad keeps the message open beside the list: another one first, so the Amazon mail opens afresh
+        if !isPhone, messageOpen(app) {
+            row(app, "Minutes of the meeting").tap()
+            sleep(2)
+        }
         let r = row(app, "Your order has shipped")
         XCTAssertTrue(r.waitForExistence(timeout: 15), describe(app))
         r.tap()
@@ -200,18 +205,27 @@ extension HearthUITests {
         element(app, "sourcePart-1").tap()
         sleep(3)
         shot("724-part-quick-look")
-        for name in ["Done", "Close"] where app.buttons[name].firstMatch.exists && !element(app, "sourceDone").isHittable {
-            app.buttons[name].firstMatch.tap(); sleep(1)
+        // Quick Look closed, then the source (an iPad shows both as sheets: Done may close either)
+        for _ in 0..<5 where element(app, "sourceText").exists {
+            let done = app.buttons["sourceDone"].firstMatch
+            let close = app.buttons.matching(NSPredicate(format: "label ==[c] 'close'")).firstMatch
+            if close.exists && close.isHittable { close.tap() }
+            else if done.exists && done.isHittable { done.tap() }
+            else if app.buttons["Done"].firstMatch.exists { app.buttons["Done"].firstMatch.tap() }
+            sleep(2)
         }
-        app.buttons["sourceDone"].firstMatch.tap()
         XCTAssertTrue(waitGone(element(app, "sourceText")), describe(app))
         // Forward as attachment: the .eml on a new message, sent as message/rfc822 (the demo suite refuses otherwise)
         app.buttons["messageMore"].firstMatch.tap()
         menuItem(app, "forwardAsAttachmentButton", "Forward as attachment").tap()
         let to = app.textFields["toField"].firstMatch
         XCTAssertTrue(to.waitForExistence(timeout: 15), describe(app))
-        XCTAssertTrue(textShown(app, "Your order has shipped.eml"), describe(app))
+        let eml = app.staticTexts["Your order has shipped.eml"].firstMatch
+        for _ in 0..<3 where !eml.waitForExistence(timeout: 3) { app.swipeUp() }
+        if !eml.exists { shot("fail-725-no-eml") }
+        XCTAssertTrue(eml.exists, describe(app))
         shot("725-forward-as-attachment")
+        for _ in 0..<3 where !app.textFields["toField"].firstMatch.exists { app.swipeDown(velocity: .slow); sleep(1) }
         to.tap()
         to.typeText("friend@example.net")
         app.buttons["sendButton"].firstMatch.tap()
