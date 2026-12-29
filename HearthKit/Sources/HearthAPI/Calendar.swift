@@ -214,6 +214,11 @@ public struct InvitationsSent: Codable, Sendable, Hashable {
     }
 }
 
+public struct InviteResendResult: Codable, Sendable, Hashable {
+    public var ok: LooseBool?
+    public var invitations: InvitationsSent?
+}
+
 /// An invitation to the account from someone of the suite (`calendar-invitations`).
 public struct CalInvitation: Codable, Sendable, Hashable, Identifiable {
     public var invitationId: Int64
@@ -459,8 +464,8 @@ extension SuiteAPI {
         return try await client.send("POST", "/api/v1/calendar/invitations/\(id)/answer", body: Body(answer: answer, calendar: calendar))
     }
 
-    /// calendar-invite-resend: to every guest, or to the ones named.
-    public func calendarInviteResend(calendar: String, file: String, to: [String]? = nil) async throws -> CalEvent {
+    /// calendar-invite-resend: to every guest, or to the ones named; `{ok, invitations}`.
+    public func calendarInviteResend(calendar: String, file: String, to: [String]? = nil) async throws -> InviteResendResult {
         struct Body: Encodable { let to: [String]? }
         return try await client.send("POST", Self.eventPath(calendar, file) + "/invite", body: Body(to: to))
     }

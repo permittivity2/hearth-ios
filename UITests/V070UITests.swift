@@ -428,6 +428,66 @@ extension HearthUITests {
         }
     }
 
+    /// The event test46 made with a guest: the invitation sent again, then the event deleted (its guest told).
+    func test47_resendAndCleanLive() throws {
+        let app = launch()
+        try requireSignedIn(app)
+        guard let title = env["HEARTH_V7_EVENT"], !title.isEmpty, let calName = env["HEARTH_V7_CALENDAR"] else { throw XCTSkip("no event named") }
+        tab(app, "Calendar")
+        XCTAssertTrue(app.segmentedControls["calendarMode"].waitForExistence(timeout: 20), describe(app))
+        app.buttons["calendarToday"].tap()
+        mode(app, "Day")
+        let ev = element(app, "event-\(title)")
+        XCTAssertTrue(ev.waitForExistence(timeout: 20), describe(app)); ev.tap()
+        XCTAssertTrue(element(app, "eventGuest-jeff20170316@gmail.com").waitForExistence(timeout: 15), describe(app))
+        if v7Send {
+            let again = app.buttons["resendInvitation"]
+            for _ in 0..<3 where !(again.exists && again.isHittable) { app.swipeUp() }
+            again.tap()
+            let rr = element(app, "resendResult")
+            XCTAssertTrue(rr.waitForExistence(timeout: 20), describe(app))
+            print("V7-PROOF resend=\(rr.label)")
+            shot("217-live-resend")
+            eventAction(app, "deleteEventButton")
+            confirm(app, "confirmDeleteEvent", "Delete")
+            XCTAssertTrue(waitGone(element(app, "eventTitle"), timeout: 20), describe(app))
+            print("V7-PROOF event-deleted=\(title)")
+        }
+        app.buttons["calendarsMenu"].tap()
+        app.buttons["editCalendarsButton"].firstMatch.tap()
+        let mc = app.buttons["manageCalendar-\(calName)"]
+        XCTAssertTrue(mc.waitForExistence(timeout: 15), describe(app)); mc.tap()
+        app.buttons["deleteCalendar"].tap(); confirm(app, "confirmDeleteCalendar", "Delete for good")
+        XCTAssertTrue(waitGone(mc, timeout: 20), describe(app))
+        print("V7-PROOF calendar-deleted=\(calName)")
+        app.buttons["Done"].firstMatch.tap()
+    }
+
+    /// The trash: one card deleted for good, then the rest emptied.
+    func test48_contactsTrashLive() throws {
+        let app = launch()
+        try requireSignedIn(app)
+        tab(app, "Contacts")
+        let menu = app.buttons["contactsFilterMenu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 20), describe(app)); menu.tap()
+        app.buttons["contactsTrashButton"].firstMatch.tap()
+        if let who = env["HEARTH_V7_PHOTO_NAME"], !who.isEmpty {
+            let d = app.buttons["destroy-\(who)"]
+            XCTAssertTrue(d.waitForExistence(timeout: 20), describe(app)); d.tap()
+            confirm(app, "confirmDestroy", "Delete for good")
+            XCTAssertTrue(waitLabel(element(app, "trashNotice"), contains: "deleted for good", timeout: 20), describe(app))
+            print("V7-PROOF destroyed=\(element(app, "trashNotice").label)")
+        }
+        let empty = app.buttons["emptyTrashButton"]
+        XCTAssertTrue(empty.waitForExistence(timeout: 10), describe(app))
+        shot("216-live-trash")
+        empty.tap(); confirm(app, "confirmEmptyTrash", "Empty the trash")
+        XCTAssertTrue(waitLabel(element(app, "trashNotice"), contains: "deleted for good", timeout: 30), describe(app))
+        print("V7-PROOF emptied=\(element(app, "trashNotice").label)")
+        shot("218-live-trash-emptied")
+        app.buttons["Done"].firstMatch.tap()
+    }
+
     func test46_calendarContactsLive() throws {
         let app = launch()
         try requireSignedIn(app)

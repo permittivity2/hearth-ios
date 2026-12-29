@@ -169,6 +169,8 @@ final class DemoSuiteProtocol: URLProtocol, @unchecked Sendable {
             e["attendees"] = guests.map { var g = $0; g["rsvp_status"] = "needs-action"; return g }
             e["invitations"] = ["sent": guests.count, "updated": 0, "cancelled": 0]
             return (201, e)
+        case ("POST", _) where path.hasSuffix("/invite"):
+            return (200, ["ok": true, "invitations": ["sent": ["friend@gmail.com"], "updated": [], "cancelled": []]])
         case ("GET", "/api/v1/contacts/trash"):
             return (200, ["items": trash.sorted { $0.key < $1.key }.map { ["uid": $0.key, "name": $0.value, "book": "trash", "trashed": "2026-12-20T10:00:00Z"] }, "total": trash.count, "days": 30])
         case ("POST", "/api/v1/contacts/trash/empty"):

@@ -12,6 +12,8 @@ kept on the device so it opens at once; a best-effort check for new mail with a 
 passcode lock; the suite's invite box (0.4.0); a Chat tab kept for chat ("Coming end of Q1 2027 or before"). Native Swift 6 and SwiftUI, iOS 17 or newer, in the
 suite's skin -- light, dark, or as the system is (Settings, Appearance; System by default). Apache-2.0.
 
+**Supported devices:** iOS 17.0 or newer (the deployment target); **iOS 18 / iPhone XR** is the oldest phone it is tested for (Gardner's test phone, A12). Newer APIs are used only behind `#available` with a fallback (the compiler holds every call to the iOS 17.0 target): the iPad's top bar with Search as a search tab needs iOS 18 (iOS 17 has the plain tab bar); one iOS 26 refinement of the mail list falls back to the plain list. Hardware is asked at run time: the lock uses Face ID / Touch ID / the passcode as `LAContext` reports (none: the lock is off, Settings says so), the QR scanner only where VisionKit's DataScanner is supported and allowed (else the link is typed or opened), notifications only once allowed. Nothing uses Apple Intelligence, Writing Tools, Live Activities, the Action button, LiDAR or ARKit.
+
 The stock build is Silver Linings' (`com.silverliningsllc.hearth`); nothing else in the code names a suite -- a fork
 sets its own name, colour, default suite and bundle id in one file (below). It is published as source only: no
 App Store build, no IPA.

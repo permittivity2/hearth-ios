@@ -29,3 +29,36 @@ jobs:
           echo "simulator $udid"
           xcodebuild -project Hearth.xcodeproj -scheme Hearth -destination "id=$udid" -derivedDataPath build \
             test -only-testing:HearthKitTests -only-testing:HearthUITests/HearthUITests/test00_onboardingAndConnectLink -only-testing:HearthUITests/HearthUITests/test15_accountsOffline -only-testing:HearthUITests/HearthUITests/test18_inviteBoxAndChatOffline -only-testing:HearthUITests/HearthUITests/test20_replyFromOffline -only-testing:HearthUITests/HearthUITests/test30_contactsAndCalendarOffline -only-testing:HearthUITests/HearthUITests/test40_tabsAndSettingsOffline -only-testing:HearthUITests/HearthUITests/test41_searchAndCalendarOffline -only-testing:HearthUITests/HearthUITests/test42_contactsAndFooterOffline
+
+  ios18:
+    # The lowest iOS the app supports on a phone Gardner tests on (iPhone XR, iOS 18): the offline UI tests on an
+    # iOS 18 simulator when the runner has that runtime; else the build for the deployment target, and the runtimes said.
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+          xcodebuild -version
+          xcrun simctl list runtimes
+      - name: Regenerate the project with XcodeGen
+        run: |
+          curl -sSL -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          unzip -q /tmp/xcodegen.zip -d /tmp
+          /tmp/xcodegen/bin/xcodegen generate
+      - name: Offline UI tests on an iOS 18 simulator (or the build for the deployment target)
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next((x["udid"] for k,v in sorted(d.items()) if "iOS-18" in k for x in v if x["name"].startswith("iPhone")), ""))')
+          if [ -z "$udid" ]; then
+            rt=$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; print(next((r["identifier"] for r in json.load(sys.stdin)["runtimes"] if "iOS-18" in r["identifier"] and r.get("isAvailable")), ""))')
+            if [ -n "$rt" ]; then udid=$(xcrun simctl create "iPhone 16e (ios18)" com.apple.CoreSimulator.SimDeviceType.iPhone-16e "$rt" 2>/dev/null || true); fi
+          fi
+          if [ -z "$udid" ]; then
+            echo "NO iOS 18 SIMULATOR RUNTIME ON THIS RUNNER: building for the deployment target (iOS 17.0) only"
+            xcodebuild -project Hearth.xcodeproj -scheme Hearth -destination "generic/platform=iOS Simulator" -derivedDataPath build build-for-testing
+            exit 0
+          fi
+          echo "iOS 18 simulator $udid"
+          xcodebuild -project Hearth.xcodeproj -scheme Hearth -destination "id=$udid" -derivedDataPath build \
+            test -only-testing:HearthKitTests -only-testing:HearthUITests/HearthUITests/test00_onboardingAndConnectLink -only-testing:HearthUITests/HearthUITests/test20_replyFromOffline -only-testing:HearthUITests/HearthUITests/test40_tabsAndSettingsOffline -only-testing:HearthUITests/HearthUITests/test41_searchAndCalendarOffline -only-testing:HearthUITests/HearthUITests/test42_contactsAndFooterOffline

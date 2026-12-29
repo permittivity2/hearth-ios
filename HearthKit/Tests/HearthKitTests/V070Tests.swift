@@ -259,7 +259,7 @@ func decode<T: Decodable>(_ t: T.Type, _ s: String) throws -> T { try JSONCoding
                 #expect(req.url!.query == "confirm=true")
                 return (200, [:], json(#"{"deleted": "old"}"#))
             case ("POST", "/api/v1/calendar/events/family/f.ics/invite"):
-                return (200, [:], json(#"{"calendar": "family", "file": "f.ics", "start": "2026-01-24", "invitations": {"sent": 2, "updated": 0, "cancelled": 0, "error": null}}"#))
+                return (200, [:], json(#"{"ok": true, "invitations": {"sent": ["a@x.org", "b@y.org"], "updated": [], "cancelled": [], "error": null}}"#))
             default: return (404, [:], json(#"{"error": "No calendar yet: make one first (POST /app/api/calendars)."}"#))
             }
         }
