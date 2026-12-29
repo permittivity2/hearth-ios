@@ -72,14 +72,23 @@ struct MailList: View {
     }
 
     var body: some View {
-        Group {
-            if editing {
-                List(selection: $picked) { rows }.environment(\.editMode, .constant(.active))
-            } else if sizeClass == .compact {
-                // an iPhone pushes on tap (the rows are buttons); an iPad's split view selects
-                List { rows }
-            } else {
-                List(selection: $selection) { rows }
+        ScrollViewReader { proxy in
+            Group {
+                if editing {
+                    List(selection: $picked) { rows }.environment(\.editMode, .constant(.active))
+                } else if sizeClass == .compact {
+                    // an iPhone pushes on tap (the rows are buttons); an iPad's split view selects
+                    List { rows }
+                } else {
+                    List(selection: $selection) { rows }
+                }
+            }
+            // a message an Undo put back: the list shows it
+            .onChange(of: model.mailReveal) { _, r in
+                guard let r, r.mailbox == mailbox else { return }
+                model.mailReveal = nil
+                gone.remove(r.uid)
+                withAnimation { proxy.scrollTo(r.uid, anchor: .center) }
             }
         }
         .hearthList()
@@ -110,7 +119,7 @@ struct MailList: View {
                     Button("Done") { stopEditing() }.bold().accessibilityIdentifier("doneSelectingButton")
                 } else {
                     if results == nil && !items.isEmpty {
-                        Button("Select") { editing = true; picked = [] }.accessibilityIdentifier("selectButton")
+                        Button("Select") { editing = true; picked = []; model.mailBar = nil }.accessibilityIdentifier("selectButton")
                     }
                     Button { compose = ComposeDraft() } label: { Image(systemName: "square.and.pencil") }
                         .accessibilityLabel("Write a message")
@@ -129,7 +138,7 @@ struct MailList: View {
             }
         }
         .sheet(isPresented: $showOutbox) { OutboxView() }
-        .sheet(item: $eventFill, onDismiss: { Task { await model.loadMailSuggestions() } }) { f in MailEventSheet(prefill: f.prefill) }
+        .sheet(item: $eventFill, onDismiss: { model.forgetSuggestions(); Task { await model.loadMailSuggestions() } }) { f in MailEventSheet(prefill: f.prefill) }
     }
 
     /// The selection's actions, over the tab bar.
@@ -265,31 +274,19 @@ struct MailList: View {
             .foregroundStyle(.primary)
             .tag(MailSelection(mailbox: mailbox, uid: h.uid))
             .hearthRow()
-            .swipeActions(edge: .trailing) {
-                Button(role: .destructive) { leaving([h.uid]); Task { await model.delete(uids: [h.uid], from: mailbox) } } label: { Label("Trash", systemImage: "trash") }
-                Button { Task { await model.setSeen(!h.isSeen, uids: [h.uid], in: mailbox) } } label: {
-                    Label(h.isSeen ? "Unread" : "Read", systemImage: h.isSeen ? "envelope.badge" : "envelope.open")
-                }.tint(Theme.accent)
-                Button { Task { await toggleFlag(h) } } label: { Label("Flag", systemImage: "flag") }.tint(.orange)
-            }
-            // swipe right: the revealed button asks, and only a tap on it archives (a full swipe does nothing)
-            .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                if !isArchive {
-                    Button { leaving([h.uid]); Task { await model.archive(uids: [h.uid], from: mailbox) } } label: {
-                        Label("Archive?", systemImage: "archivebox")
-                    }
-                    .tint(.green)
-                    .accessibilityIdentifier("archiveConfirm")
-                }
-            }
+            // the person's swipe actions (Settings > Mail > Swipe actions; right = Archive, left = Trash by default):
+            // the revealed button acts on a tap, a full swipe acts at once; a move says so with Undo (`MailBar`)
+            .swipeActions(edge: .leading, allowsFullSwipe: true) { swipeButton(model.swipeRight, h, edge: "right") }
+            .swipeActions(edge: .trailing, allowsFullSwipe: true) { swipeButton(model.swipeLeft, h, edge: "left") }
             .contextMenu {
-                Button("Select", systemImage: "checkmark.circle") { editing = true; picked = [h.uid] }
+                Button("Select", systemImage: "checkmark.circle") { editing = true; picked = [h.uid]; model.mailBar = nil }
                 if isDrafts {
                     Button("Edit draft", systemImage: "square.and.pencil") { Task { await openDraft(h) } }
                 }
                 Button(h.isSeen ? "Mark unread" : "Mark read", systemImage: h.isSeen ? "envelope.badge" : "envelope.open") {
                     Task { await model.setSeen(!h.isSeen, uids: [h.uid], in: mailbox) }
                 }
+                Button(h.isFlagged ? "Unflag" : "Flag", systemImage: h.isFlagged ? "flag.slash" : "flag") { Task { await toggleFlag(h) } }
                 if !isArchive {
                     Button("Archive", systemImage: "archivebox") { leaving([h.uid]); Task { await model.archive(uids: [h.uid], from: mailbox) } }
                 }
@@ -302,7 +299,7 @@ struct MailList: View {
                         .accessibilityIdentifier("addToNotesEdit")
                 }
                 if model.index.canEditCalendar || model.index.hasCalendarSuggestions {
-                    if model.index.hasCalendarSuggestions, MailToEvent.match(messageId: nil, mailbox: mailbox, uid: h.uid, in: model.suggestionsHere) != nil {
+                    if model.knownSuggestion(uid: h.uid, mailbox: mailbox) != nil {
                         Button("Edit calendar entry", systemImage: "calendar.badge.checkmark") { Task { await calendarEntry(h) } }
                             .accessibilityIdentifier("editCalendarEntry")
                     } else if model.index.canEditCalendar {
@@ -311,6 +308,44 @@ struct MailList: View {
                     }
                 }
             }
+    }
+
+    /// The one button a swipe reveals (`SwipeAction`); none for Nothing, nor Archive inside the archive folder.
+    @ViewBuilder private func swipeButton(_ action: SwipeAction, _ h: MailHeader, edge: String) -> some View {
+        if action.applies(inArchive: isArchive) {
+            switch action {
+            case .archive:
+                Button { perform(.archive, h) } label: { Label("Archive", systemImage: "archivebox") }
+                    .tint(.green)
+                    .accessibilityIdentifier("archiveConfirm")
+            case .trash:
+                Button(role: .destructive) { perform(.trash, h) } label: { Label("Trash", systemImage: "trash") }
+                    .tint(.red)
+                    .accessibilityIdentifier("swipeTrash")
+            case .readUnread:
+                Button { perform(.readUnread, h) } label: {
+                    Label(h.isSeen ? "Unread" : "Read", systemImage: h.isSeen ? "envelope.badge" : "envelope.open")
+                }
+                .tint(Theme.accent)
+                .accessibilityIdentifier("swipeRead")
+            case .flag:
+                Button { perform(.flag, h) } label: { Label(h.isFlagged ? "Unflag" : "Flag", systemImage: h.isFlagged ? "flag.slash" : "flag") }
+                    .tint(.orange)
+                    .accessibilityIdentifier("swipeFlag")
+            case .none:
+                EmptyView()
+            }
+        }
+    }
+
+    private func perform(_ action: SwipeAction, _ h: MailHeader) {
+        switch action {
+        case .archive: leaving([h.uid]); Task { await model.archive(uids: [h.uid], from: mailbox) }
+        case .trash: leaving([h.uid]); Task { await model.delete(uids: [h.uid], from: mailbox) }
+        case .readUnread: Task { await model.setSeen(!h.isSeen, uids: [h.uid], in: mailbox) }
+        case .flag: Task { await toggleFlag(h) }
+        case .none: break
+        }
     }
 
     /// The message whole (the copy on the device, else the suite's, not marked read).
@@ -335,7 +370,7 @@ struct MailList: View {
     private func calendarEntry(_ h: MailHeader) async {
         do {
             let m = try await message(h)
-            if model.index.hasCalendarSuggestions, let s = MailToEvent.match(messageId: m.messageId, mailbox: mailbox, uid: h.uid, in: model.suggestionsHere) {
+            if let s = await model.suggestion(for: m, uid: h.uid, mailbox: mailbox) {
                 eventFill = EventFill(prefill: MailToEvent.fromSuggestion(s, message: m))
             } else {
                 eventFill = EventFill(prefill: MailToEvent.byRules(m))

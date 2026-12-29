@@ -24,6 +24,7 @@ struct MainView: View {
             if #available(iOS 18.0, *), UIDevice.current.userInterfaceIdiom == .pad { tabs18 } else { tabs17 }
         }
         .overlay { ToastOverlay() }
+        .overlay { MailBarOverlay() }
         .overlay(alignment: .topLeading) {
             // the UI tests read which tab the model holds (a demo run only)
             if AppModel.isDemo {

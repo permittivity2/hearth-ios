@@ -112,6 +112,7 @@ final class DemoSuiteProtocol: URLProtocol, @unchecked Sendable {
     }
 
     static func route(_ method: String, _ path: String, _ q: [String: String], _ body: Data) -> (Int, Any)? {
+        if let r = route090(method, path, q, body) { return r }
         if let r = route080(method, path, q, body) { return r }
         let parts = path.split(separator: "/").map(String.init)   // api v1 ...
         switch (method, path) {

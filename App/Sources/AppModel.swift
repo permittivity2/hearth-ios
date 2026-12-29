@@ -46,6 +46,20 @@ final class AppModel {
     var toast: String?
     /// The calendar AI's suggestions, per account, for the mail list's long press (`calendar-suggestions`).
     var mailSuggestions: [String: [CalSuggestion]] = [:]
+    /// One message's suggestions asked of a suite that answers them by message (hearthd 0.124.0), by
+    /// "<account>|<mailbox>|<uid>": the long press says "Edit calendar entry" for those it knows have one.
+    var messageSuggestions: [String: [CalSuggestion]] = [:]
+    /// The bar over the tab bar after a move ("Archived  Undo") or a refused one (the suite's sentence) (`MailBar`).
+    var mailBar: MailBar?
+    /// The row the mail list scrolls to (a message an Undo put back).
+    var mailReveal: MailSelection?
+    /// What a swipe on a message does (Settings > Mail > Swipe actions), for every account on this device.
+    var swipeRight: SwipeAction = SwipeAction(stored: UserDefaults.standard.string(forKey: SwipeAction.rightKey), fallback: SwipeAction.defaultRight) {
+        didSet { UserDefaults.standard.set(swipeRight.rawValue, forKey: SwipeAction.rightKey) }
+    }
+    var swipeLeft: SwipeAction = SwipeAction(stored: UserDefaults.standard.string(forKey: SwipeAction.leftKey), fallback: SwipeAction.defaultLeft) {
+        didSet { UserDefaults.standard.set(swipeLeft.rawValue, forKey: SwipeAction.leftKey) }
+    }
     /// Light, dark or as the system is (Settings).
     var appearance: Appearance = Appearance(stored: UserDefaults.standard.string(forKey: Appearance.key)) {
         didSet { UserDefaults.standard.set(appearance.rawValue, forKey: Appearance.key) }
@@ -82,7 +96,8 @@ final class AppModel {
         if args.contains("-HearthResetState") {
             sessionStore.removeAllAccounts()
             rootCache.clearAll()
-            for k in ["lockEnabled", "notifyNewMail", Appearance.key, SignInMode.key, Self.activeKey] { UserDefaults.standard.removeObject(forKey: k) }
+            for k in ["lockEnabled", "notifyNewMail", Appearance.key, SignInMode.key, Self.activeKey, SwipeAction.rightKey, SwipeAction.leftKey] { UserDefaults.standard.removeObject(forKey: k) }
+            swipeRight = SwipeAction.defaultRight; swipeLeft = SwipeAction.defaultLeft
             for k in UserDefaults.standard.dictionaryRepresentation().keys where k.hasPrefix("tabOrder:") || k.hasPrefix("mailFilter:") || k.hasPrefix("attachmentFolder:") || k.hasPrefix("remoteImages:") { UserDefaults.standard.removeObject(forKey: k) }
             try? FileManager.default.removeItem(at: LocalContactsStore.defaultFolder)
         }
@@ -97,6 +112,12 @@ final class AppModel {
             var i = c.get(Cache.indexKey, as: AbilityIndex.self)?.value ?? AbilityIndex()
             let replaced = Set(["calendar-add"] + DemoSuiteProtocol.abilities080.map(\.id))
             i.abilities = i.abilities.filter { !replaced.contains($0.id) } + DemoSuiteProtocol.abilities + DemoSuiteProtocol.abilities080
+            // `-HearthDemo090`: 0.9.0's suite fields (hearthd 0.124.0) and mail moves answered with their new UID
+            if args.contains("-HearthDemo090") {
+                DemoSuiteProtocol.v090 = true
+                let newer = Set(DemoSuiteProtocol.abilities090.map(\.id))
+                i.abilities = i.abilities.filter { !newer.contains($0.id) } + DemoSuiteProtocol.abilities090
+            }
             c.put(Cache.indexKey, i)
             var card = c.get(ContactsQueue.cardKey("ann"), as: Contact.self)?.value
             card?.hasPhoto = true

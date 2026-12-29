@@ -254,7 +254,8 @@ struct EventEditor: View {
                 Section {
                     TextField("Title", text: $title).accessibilityIdentifier("eventTitleField")
                     TextField("Location", text: $location).accessibilityIdentifier("eventLocationField")
-                    if target.suggestion == nil && target.scope != .occurrence && cm.calendars.count > 1 && (target.scope == .new || model.index.abilities.isEmpty || model.index.hasGuests) {
+                    // a suggestion goes into the calendar picked here where save-suggestion takes `calendar` (hearthd 0.124.0)
+                    if (target.suggestion == nil || model.index.saveSuggestionTakesCalendar) && target.scope != .occurrence && cm.calendars.count > 1 && (target.scope == .new || model.index.abilities.isEmpty || model.index.hasGuests) {
                         Picker("Calendar", selection: $calendar) {
                             ForEach(cm.calendars) { c in Text(c.title).tag(c.slug) }
                         }
@@ -472,9 +473,14 @@ struct EventEditor: View {
         do {
             switch target.scope {
             case .new where target.suggestion != nil:
+                let into = model.index.saveSuggestionTakesCalendar && !calendar.isEmpty ? calendar : nil
                 try await api.saveSuggestion(target.suggestion!, edits: SuggestionEdits(title: title.trimmingCharacters(in: .whitespaces), start: s, end: e,
-                                                                                        location: location, allDay: allDay, description: notes))
-                cm.notice = String(localized: "Saved to your calendar.")
+                                                                                        location: location, allDay: allDay, description: notes, calendar: into))
+                if let into, let name = cm.calendars.first(where: { $0.slug == into })?.title {
+                    cm.notice = String(localized: "Saved to \(name).")
+                } else {
+                    cm.notice = String(localized: "Saved to your calendar.")
+                }
             case .new:
                 input.calendar = calendar.isEmpty ? nil : calendar
                 input.title = title.trimmingCharacters(in: .whitespaces)

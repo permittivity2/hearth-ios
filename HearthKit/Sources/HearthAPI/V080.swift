@@ -182,8 +182,12 @@ public struct SuggestionEdits: Codable, Sendable, Hashable {
     public var location: String?
     public var allDay: Bool?
     public var description: String?
-    public init(title: String? = nil, start: String? = nil, end: String? = nil, location: String? = nil, allDay: Bool? = nil, description: String? = nil) {
+    /// The calendar to save into, by its slug (hearthd 0.124.0); nil: the suite's first. Sent only to a suite whose
+    /// save-suggestion lists `calendar` (an older one refuses a field it does not take).
+    public var calendar: String?
+    public init(title: String? = nil, start: String? = nil, end: String? = nil, location: String? = nil, allDay: Bool? = nil, description: String? = nil, calendar: String? = nil) {
         self.title = title; self.start = start; self.end = end; self.location = location; self.allDay = allDay; self.description = description
+        self.calendar = calendar
     }
 }
 

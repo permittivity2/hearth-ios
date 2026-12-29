@@ -131,10 +131,15 @@ struct V080Tests {
         #expect(m.attachments?.first?.isInline == true)
         #expect(m.fileAttachments.map(\.index) == [2])
         #expect(HTMLMail.attachment(for: "<LOGO@x>", in: m.attachments ?? [])?.index == 1)
-        // a related image marked as an attachment (some mailers) is still the HTML's
+        // 0.9.0: the suite's rule alone (inline + content_id); a part the suite does not call inline is a file even
+        // when its Content-ID appears in the HTML (hearthd 0.124.0 calls such a part inline itself)
         var related = m
         related.attachments?[0].inline = LooseBool(wrappedValue: false)
-        #expect(related.fileAttachments.map(\.index) == [2])
+        #expect(related.fileAttachments.map(\.index) == [1, 2])
+        // inline without a Content-ID: nothing the HTML can name, a file
+        var noCid = m
+        noCid.attachments?[0].contentId = nil
+        #expect(noCid.fileAttachments.map(\.index) == [1, 2])
         // an older suite: no html, every attachment a file
         let old = try JSONCoding.decoder.decode(MailMessage.self, from: Data(#"{"uid":5,"attachments":[{"index":1,"name":"a"}]}"#.utf8))
         #expect(old.html == nil)

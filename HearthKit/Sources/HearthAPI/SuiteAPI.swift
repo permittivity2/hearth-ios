@@ -84,8 +84,11 @@ public struct SuiteAPI: Sendable {
         let _: JSONValue = try await client.send("DELETE", "/api/v1/mail/drafts/\(uid)")
     }
 
-    public func mailMove(uid: Int64, mailbox: String, to: String) async throws {
-        let _: JSONValue = try await client.send("POST", "/api/v1/mail/messages/\(uid)/move", body: MoveMailRequest(mailbox: mailbox, to: to))
+    /// mail-move: the folder is made when missing; the answer says the message's new UID there when the server tells
+    /// (`new_uid`: what an Undo moves back).
+    @discardableResult
+    public func mailMove(uid: Int64, mailbox: String, to: String) async throws -> MailMoveResult {
+        try await client.send("POST", "/api/v1/mail/messages/\(uid)/move", body: MoveMailRequest(mailbox: mailbox, to: to))
     }
 
     public func mailFlag(uid: Int64, mailbox: String, seen: Bool? = nil, flagged: Bool? = nil) async throws {
@@ -93,8 +96,9 @@ public struct SuiteAPI: Sendable {
     }
 
     /// mail-delete: to the Trash (from the Trash, gone).
-    public func mailDelete(uid: Int64, mailbox: String) async throws {
-        let _: JSONValue = try await client.send("DELETE", "/api/v1/mail/messages/\(uid)", query: [URLQueryItem(name: "mailbox", value: mailbox)])
+    @discardableResult
+    public func mailDelete(uid: Int64, mailbox: String) async throws -> MailMoveResult {
+        try await client.send("DELETE", "/api/v1/mail/messages/\(uid)", query: [URLQueryItem(name: "mailbox", value: mailbox)])
     }
 
     /// mail-changes: one call for a poll; the cursor is the API's own, kept and sent back.
@@ -147,9 +151,11 @@ public struct SuiteAPI: Sendable {
     }
 
     /// drive-upload: one request (up to 64 MB) into the folder `parent` (nil: the top folder).
-    public func driveUpload(parent: Int64?, name: String, mimeType: String, file: URL) async throws -> DriveUploadResult {
+    /// `onConflict` (hearthd 0.124.0: replace, rename, fail) only for a suite whose drive-upload lists it.
+    public func driveUpload(parent: Int64?, name: String, mimeType: String, file: URL, onConflict: String? = nil) async throws -> DriveUploadResult {
         var form = MultipartForm()
         if let parent { form.add("id", String(parent)) } else { form.add("dir", "") }
+        if let onConflict { form.add("on_conflict", onConflict) }
         form.addFile("file", fileName: name, mimeType: mimeType, url: file)
         return try await client.sendMultipart("/api/v1/drive/upload", form: form)
     }
@@ -170,8 +176,11 @@ public struct SuiteAPI: Sendable {
         try await client.get("/api/v1/drive/uploads/\(uploadId)")
     }
 
-    public func uploadFinish(uploadId: String) async throws -> DriveItem {
-        try await client.send("POST", "/api/v1/drive/uploads/\(uploadId)/finish")
+    /// The finish answers the file's row with `requested_name` and `renamed` (hearthd 0.124.0); `onConflict` is
+    /// decided here (a `fail` keeps the parts for another finish).
+    public func uploadFinish(uploadId: String, onConflict: String? = nil) async throws -> DriveItem {
+        if let onConflict { return try await client.send("POST", "/api/v1/drive/uploads/\(uploadId)/finish", body: UploadFinishRequest(onConflict: onConflict)) }
+        return try await client.send("POST", "/api/v1/drive/uploads/\(uploadId)/finish")
     }
 
     public func uploadCancel(uploadId: String) async throws {
@@ -224,10 +233,10 @@ public struct ChunkedUploader: Sendable {
         return out
     }
 
-    public func upload(file: URL, name: String, parent: Int64?, progress: (@Sendable (Double) -> Void)? = nil) async throws -> DriveItem {
+    public func upload(file: URL, name: String, parent: Int64?, onConflict: String? = nil, progress: (@Sendable (Double) -> Void)? = nil) async throws -> DriveItem {
         let size = Int64((try FileManager.default.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?.int64Value ?? 0)
         let sha = try Self.sha256(of: file)
-        let start = try await api.uploadStart(UploadStartRequest(parentId: parent, name: name, size: size, sha256: sha))
+        let start = try await api.uploadStart(UploadStartRequest(parentId: parent, name: name, size: size, sha256: sha, onConflict: onConflict))
         let partSize = start.partSize ?? 32 * 1024 * 1024
         let parts = Self.plan(size: size, partSize: partSize)
         let handle = try FileHandle(forReadingFrom: file)
@@ -244,7 +253,7 @@ public struct ChunkedUploader: Sendable {
                 }
                 progress?(Double(i + 1) / Double(max(parts.count, 1)))
             }
-            return try await api.uploadFinish(uploadId: start.uploadId)
+            return try await api.uploadFinish(uploadId: start.uploadId, onConflict: onConflict)
         } catch is CancellationError {
             try? await api.uploadCancel(uploadId: start.uploadId)
             throw CancellationError()

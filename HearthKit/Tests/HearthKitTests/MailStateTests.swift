@@ -80,9 +80,10 @@ import Foundation
         #expect(s.items("INBOX").map(\.uid) == [2])
         s.merge(folders: [Mailbox(name: "INBOX", role: "inbox", messages: 3, unseen: 2)], askedAt: asked)
         #expect(s.inboxUnread == 1)
-        // a page asked for after it is the truth
-        s.merge(page: MailPage(mailbox: "INBOX", items: [MailHeader(uid: 3), MailHeader(uid: 2)]), for: "INBOX", askedAt: asked.addingTimeInterval(2))
-        #expect(s.items("INBOX").map(\.uid) == [3, 2])
+        // a page asked for after it is the truth for the rest -- but a UID the suite confirmed moved out of the
+        // folder never comes back (0.9.0: a server that has not caught up answered it once)
+        s.merge(page: MailPage(mailbox: "INBOX", items: [MailHeader(uid: 4), MailHeader(uid: 3), MailHeader(uid: 2)]), for: "INBOX", askedAt: asked.addingTimeInterval(2))
+        #expect(s.items("INBOX").map(\.uid) == [4, 2])
         s.merge(folders: [Mailbox(name: "INBOX", role: "inbox", messages: 2, unseen: 0)], askedAt: asked.addingTimeInterval(2))
         #expect(s.inboxUnread == 0)
     }

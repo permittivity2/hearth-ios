@@ -211,9 +211,15 @@ struct MessageView: View {
                 HStack(spacing: 16) {
                     Button("Load images") { remoteLoaded = true }.accessibilityIdentifier("loadImagesButton")
                     if let sender {
-                        Button("Always from \(sender)") { RemoteImages.allow(sender, account: account); remoteLoaded = true }
-                            .lineLimit(1)
-                            .accessibilityIdentifier("alwaysImagesButton")
+                        // the wording of Hearth for Android 0.11.0: two lines, the sender wrapping under it
+                        Button { RemoteImages.allow(sender, account: account); remoteLoaded = true } label: {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("Always show images").lineLimit(1)
+                                Text("from \(sender)").font(.caption2).lineLimit(2).truncationMode(.middle)
+                            }
+                            .multilineTextAlignment(.leading)
+                        }
+                        .accessibilityIdentifier("alwaysImagesButton")
                     }
                 }
                 .font(.footnote.weight(.semibold))
@@ -275,6 +281,11 @@ struct MessageView: View {
             error = nil
             model.cache.put(key, m)
             model.openedConfirmed(edit, ok: true)
+            // the open message's own calendar suggestions (a suite that answers them by message): the list's long
+            // press then offers "Edit calendar entry" for it
+            if model.index.hasCalendarSuggestions && model.index.suggestionsByMessage {
+                _ = await model.suggestion(for: m, uid: uid, mailbox: mailbox)
+            }
         } catch {
             self.error = shownMessage(error)
             model.openedConfirmed(edit, ok: false)

@@ -89,27 +89,34 @@ extension AppModel {
     }
 
     func archive(uids: [Int64], from mailbox: String) async {
-        await move(uids: uids, from: mailbox, to: mail.archiveFolder, verb: String(localized: "archive"))
+        guard let ctx = active else { return }
+        let to = ctx.mail.archiveFolder
+        await move(uids: uids, from: mailbox, to: to, verb: String(localized: "archive"), archive: true)
     }
 
-    /// To another folder (`mail-move`); out of the list at once.
-    func move(uids: [Int64], from mailbox: String, to: String, verb: String? = nil) async {
+    /// To another folder (`mail-move`; the suite makes a folder that is missing); out of the list at once. Confirmed:
+    /// "Archived" / "Moved to <folder>" with Undo over the tab bar; refused: put back, the suite's sentence in the
+    /// list and in the bar.
+    func move(uids: [Int64], from mailbox: String, to: String, verb: String? = nil, archive: Bool = false) async {
         guard let ctx = active else { return }
         let edits = uids.map { ctx.mail.begin(.move(to: to), uids: [$0], in: mailbox) }
         save(mailbox, ctx)
         await updateBadge()
         var failed: [String] = []
+        var done: [(MailEdit, MailMoveResult)] = []
         for e in edits {
-            do { try await ctx.api.mailMove(uid: e.uids[0], mailbox: mailbox, to: to); ctx.mail.confirm(e) }
+            do { let r = try await ctx.api.mailMove(uid: e.uids[0], mailbox: mailbox, to: to); ctx.mail.confirm(e); done.append((e, r)) }
             catch { ctx.mail.revert(e); failed.append(userMessage(error)) }
         }
         finish(mailbox, ctx, failed: failed, total: edits.count, verb: verb ?? String(localized: "move"))
         ctx.cache.remove(Cache.mailKey(to))   // its copy lacks them; the next visit asks the suite
         ctx.mail.pages[to] = nil
         if ctx.mail.folder(to) == nil { await loadFolders(ctx) }   // mail-move made it: the menus show it now
+        offerUndo(ctx, done, from: mailbox, to: to, archive: archive, failed: failed.count)
     }
 
-    /// To the Trash (`mail-delete`; from the Trash, gone for good); out of the list at once.
+    /// To the Trash (`mail-delete`; from the Trash, gone for good); out of the list at once; Undo as for a move
+    /// (not for a message gone for good).
     func delete(uids: [Int64], from mailbox: String) async {
         guard let ctx = active else { return }
         let to = ctx.mail.trashFolder(from: mailbox)
@@ -117,12 +124,74 @@ extension AppModel {
         save(mailbox, ctx)
         await updateBadge()
         var failed: [String] = []
+        var done: [(MailEdit, MailMoveResult)] = []
         for e in edits {
-            do { try await ctx.api.mailDelete(uid: e.uids[0], mailbox: mailbox); ctx.mail.confirm(e) }
+            do { let r = try await ctx.api.mailDelete(uid: e.uids[0], mailbox: mailbox); ctx.mail.confirm(e); done.append((e, r)) }
             catch { ctx.mail.revert(e); failed.append(userMessage(error)) }
         }
         finish(mailbox, ctx, failed: failed, total: edits.count, verb: String(localized: "delete"))
         if let to { ctx.cache.remove(Cache.mailKey(to)); ctx.mail.pages[to] = nil }
+        if to == nil || done.contains(where: { $0.1.deleted }) {
+            if !done.isEmpty && failed.isEmpty && ctx.id == active?.id {
+                mailBar = MailBar(words: done.count == 1 ? String(localized: "Deleted for good") : String(localized: "\(done.count) deleted for good"))
+            }
+            return
+        }
+        let trash = done.first?.1.to ?? to ?? "Trash"
+        if ctx.mail.folder(trash) == nil { await loadFolders(ctx) }
+        offerUndo(ctx, done, from: mailbox, to: trash, archive: false, failed: failed.count)
+    }
+
+    /// The bar after a move: the words, and Undo when the suite told each message's new UID (an older suite, or a
+    /// server that does not tell: no Undo). A refusal is said there too (the list says it as well).
+    private func offerUndo(_ ctx: AccountContext, _ done: [(MailEdit, MailMoveResult)], from: String, to: String, archive: Bool, failed: Int) {
+        guard ctx.id == active?.id else { return }
+        if failed > 0 {
+            mailBar = MailBar(words: ctx.mailNotice ?? String(localized: "Could not move \(failed) messages."), isError: true)
+            return
+        }
+        guard !done.isEmpty else { return }
+        let words = MoveWords.done(archive: archive, count: done.count, to: to)
+        let back: [MailBar.Moved] = done.compactMap { e, r in
+            guard let nu = r.newUid else { return nil }
+            return MailBar.Moved(newUid: nu, header: e.before.first)
+        }
+        let dest = done.first?.1.to ?? to
+        let undo = back.count == done.count ? MailBar.Undo(accountId: ctx.id, from: from, to: dest, moved: back) : nil
+        mailBar = MailBar(words: words, undo: undo)
+    }
+
+    /// Undo: each message moved back from where it went (`mail-move` of its new UID); shown again at once under the
+    /// UID the suite gives it there (the list scrolls to it); a refusal in the suite's words.
+    func undo(_ u: MailBar.Undo) async {
+        mailBar = nil
+        guard let ctx = accounts.first(where: { $0.id == u.accountId }) else { return }
+        var failed: [String] = []
+        var reload = false
+        var shown: Int64?
+        for m in u.moved {
+            do {
+                let r = try await ctx.api.mailMove(uid: m.newUid, mailbox: u.to, to: u.from)
+                if let nu = r.newUid, var h = m.header {
+                    h.uid = nu
+                    ctx.mail.putBack(h, in: u.from, from: u.to)
+                    shown = max(shown ?? nu, nu)
+                } else { reload = true }
+            } catch { failed.append(userMessage(error)) }
+        }
+        ctx.cache.remove(Cache.mailKey(u.to)); ctx.mail.pages[u.to] = nil
+        save(u.from, ctx)
+        await updateBadge()
+        if let first = failed.first {
+            let what = u.moved.count == 1 ? String(localized: "the message") : String(localized: "\(failed.count) of \(u.moved.count) messages")
+            let words = String(localized: "Could not put back \(what): \(first). It stays in \(u.to).")
+            ctx.mailNotice = words
+            if ctx.id == active?.id { mailBar = MailBar(words: words, isError: true) }
+        }
+        if ctx.id == active?.id {
+            if reload { refreshTick += 1 }
+            if let shown { mailReveal = MailSelection(mailbox: u.from, uid: shown) }
+        }
     }
 
     private func finish(_ mailbox: String, _ ctx: AccountContext, failed: [String], total: Int, verb: String) {
@@ -148,4 +217,14 @@ enum MailNotice {
         let what = total == 1 ? String(localized: "the message") : String(localized: "\(failed) of \(total) messages")
         return String(localized: "Could not \(verb) \(what): \(reason). Put back as it was.")
     }
+}
+
+/// The bar over the tab bar after a move: "Archived" with Undo, or a refusal in the suite's words.
+struct MailBar: Identifiable, Equatable {
+    struct Moved: Equatable { let newUid: Int64; let header: MailHeader? }
+    struct Undo: Equatable { let accountId: String; let from: String; let to: String; let moved: [Moved] }
+    let id = UUID()
+    let words: String
+    var undo: Undo?
+    var isError = false
 }

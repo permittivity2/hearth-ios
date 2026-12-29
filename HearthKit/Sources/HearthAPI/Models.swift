@@ -121,7 +121,8 @@ public struct MailAttachment: Codable, Sendable, Hashable, Identifiable {
     public var size: Int64?
     /// The Content-ID without its angle brackets: what a `cid:` in the HTML names (hearthd 0.122.0).
     public var contentId: String?
-    /// A part marked inline or one inside multipart/related: an image the HTML shows (hearthd 0.122.0).
+    /// A part marked inline, one inside multipart/related with a Content-ID, or one the HTML references by `cid:`
+    /// (hearthd 0.122.0; the `cid:` reference since 0.124.0): an image the HTML shows.
     public var inline: LooseBool?
     public var id: Int { index }
     public var isInline: Bool { inline?.wrappedValue ?? false }
@@ -158,17 +159,19 @@ public struct MailMessage: Codable, Sendable, Hashable {
     /// The HTML was cut at 1 MiB of characters.
     public var htmlTruncated: LooseBool?
     public var attachments: [MailAttachment]?
-    /// The attachments a person sees as files: not the images the HTML shows by their Content-ID (whether the part
-    /// says inline or attachment: some mailers mark a related image as an attachment).
+    /// The attachments a person sees as files: every part but the images the HTML shows -- by the suite's one rule,
+    /// `inline` with a `content_id` (hearthd 0.124.0: also a part marked attachment that the HTML references by `cid:`).
+    /// A message shown as text only (no HTML) lists every part.
     public var fileAttachments: [MailAttachment] {
         let atts = attachments ?? []
         guard let html, !html.isEmpty else { return atts }
-        let lower = html.lowercased()
-        return atts.filter { a in
-            guard let cid = a.contentId, !cid.isEmpty else { return true }
-            return !lower.contains("cid:" + cid.lowercased())
-        }
+        return atts.filter { !$0.isShownByHTML }
     }
+}
+
+extension MailAttachment {
+    /// An image the HTML shows by its Content-ID: `inline` and a `content_id` (the suite decides; hearthd 0.124.0).
+    public var isShownByHTML: Bool { isInline && !(contentId ?? "").trimmingCharacters(in: .whitespaces).isEmpty }
 }
 
 public struct SendMailRequest: Codable, Sendable, Hashable {
@@ -376,6 +379,10 @@ public struct DriveItem: Codable, Sendable, Hashable, Identifiable {
     public var size: Int64?
     @LooseBool public var isDir: Bool
     public var modified: String?
+    /// An upload's answer (hearthd 0.124.0): the name it came with, and whether the suite gave it another.
+    public var requestedName: String?
+    public var renamed: LooseBool?
+    public var wasRenamed: Bool { renamed?.wrappedValue ?? false }
     public init(id: Int64, parentId: Int64? = nil, name: String, kind: String? = nil, size: Int64? = nil, isDir: Bool = false, modified: String? = nil) {
         self.id = id; self.parentId = parentId; self.name = name; self.kind = kind; self.size = size; self.isDir = isDir; self.modified = modified
     }
@@ -403,6 +410,9 @@ public struct DriveResult: Codable, Sendable, Hashable {
 public struct DriveUploadResult: Codable, Sendable, Hashable {
     public var uploaded: Int?
     public var notice: String?
+    /// Each file that went in with the name it got (hearthd 0.124.0: `requested_name`, `renamed`).
+    public var items: [DriveItem]?
+    public var onConflict: String?
 }
 
 public struct UploadStartRequest: Codable, Sendable {
@@ -410,8 +420,10 @@ public struct UploadStartRequest: Codable, Sendable {
     public var name: String
     public var size: Int64
     public var sha256: String?
-    public init(parentId: Int64?, name: String, size: Int64, sha256: String?) {
-        self.parentId = parentId; self.name = name; self.size = size; self.sha256 = sha256
+    /// What the finish does with a name already there (hearthd 0.124.0): replace, rename or fail; nil: not sent.
+    public var onConflict: String?
+    public init(parentId: Int64?, name: String, size: Int64, sha256: String?, onConflict: String? = nil) {
+        self.parentId = parentId; self.name = name; self.size = size; self.sha256 = sha256; self.onConflict = onConflict
     }
 }
 

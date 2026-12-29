@@ -147,6 +147,22 @@ App Store build, no IPA.
   else the next hour; nothing saved until Save) or, when the suite's calendar AI has a suggestion for that message
   (`calendar-suggestions` matched by `message_id`, else folder and uid), **Edit calendar entry**: the proposal in the
   editor, saved with `save-suggestion` and the fields as edited.
+- **0.9.0 (hearthd 0.124.0)**: **archive by swipe, robust**: a swipe right archives (a short swipe shows Archive, a
+  tap does it; a full swipe does it at once), a swipe left trashes; each confirmed move says "Archived" / "Moved to
+  Trash" with **Undo** over the tab bar (`mail-move` of the `new_uid` back; the row comes back at once and the list
+  scrolls to it); a refusal is put back and said in the suite's words (in the list and the bar); a message the suite
+  confirmed moved out of a folder never comes back with a late or stale list answer (remembered per folder by UID);
+  an account with no Archive folder gets one (`mail-move` makes it; the folder list is read again). **Settings, Mail:
+  swipe actions** -- what swipe right and swipe left do: Archive, Trash, Read / unread, Flag or Nothing (right =
+  Archive, left = Trash by default; Hearth for Android 0.12.0 has the same choice); Flag/Unflag also on the long
+  press. **The images bar** says "Always show images / from <sender>" (Android's words). **The suite's new fields**:
+  an attachment is a file unless the suite calls it `inline` with a `content_id` (hearthd 0.124.0 calls a part the
+  HTML shows by `cid:` inline even when marked attachment; the app's own `cid:` scan is gone); "Edit calendar entry"
+  saves into the calendar picked in the editor (`save-suggestion` `calendar`); a message's suggestion is asked for
+  that message alone (`calendar-suggestions` `message_id`, else `uid`+`mailbox`; when a message opens and on the
+  long press) instead of the whole list; uploads and Save to Drive ask the suite to number a name already there
+  (`on_conflict=rename`, decided at the finish of an upload in parts) -- the app's own numbering stays for an older
+  suite. Every new field is sent only to a suite whose ability index lists it.
 - **The connect link** `https://account.<bd>/app/connect?u=<email>` and `hearth://connect?bd=<bd>&u=<email>` fill
   the suite and the address; the address goes to the login as `login_hint`. The QR scanner (VisionKit) reads the
   same link. Typing the base domain works too. See `docs/connect-link.md`.

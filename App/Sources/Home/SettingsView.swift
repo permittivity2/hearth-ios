@@ -55,6 +55,19 @@ struct SettingsView: View {
                     .hearthRow()
                 }
                 Section {
+                    Picker("Swipe right", selection: Binding(get: { model.swipeRight }, set: { model.swipeRight = $0 })) {
+                        ForEach(SwipeAction.allCases) { Text($0.title).tag($0) }
+                    }
+                    .accessibilityIdentifier("swipeRightPicker")
+                    Picker("Swipe left", selection: Binding(get: { model.swipeLeft }, set: { model.swipeLeft = $0 })) {
+                        ForEach(SwipeAction.allCases) { Text($0.title).tag($0) }
+                    }
+                    .accessibilityIdentifier("swipeLeftPicker")
+                } header: { Text("Mail: swipe actions") } footer: {
+                    Text("What a swipe on a message in a list does. A short swipe shows the button, a tap on it does it; a long swipe does it at once. Archive and Trash say so with Undo.")
+                }
+                .hearthRow()
+                Section {
                     if model.index.abilities.isEmpty || model.index.hasBlocks {
                         NavigationLink { BlockedAddressesView() } label: { Label("Blocked addresses", systemImage: "hand.raised") }
                             .accessibilityIdentifier("settingsBlocked")

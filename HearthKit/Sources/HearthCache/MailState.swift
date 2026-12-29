@@ -34,6 +34,12 @@ public struct MailState: Sendable, Equatable {
     /// message as it was, so they are laid over such a page too.
     public private(set) var recent: [MailEdit] = []
     static let recentWindow: TimeInterval = 60
+    /// The messages the suite confirmed moved out of each folder (archived, trashed, moved), by UID. A UID is never
+    /// given again in its folder, so a page the suite answers later -- asked before the move, answered after it,
+    /// however slowly, or from a server that has not caught up -- never brings such a row back (Android 0.11.0 found
+    /// that race; 0.9.0 closes it here too). The newest `movedMemory` per folder are kept.
+    public private(set) var movedAway: [String: [Int64]] = [:]
+    static let movedMemory = 2000
 
     public init(folders: [Mailbox] = [], pages: [String: MailPage] = [:]) {
         self.folders = folders
@@ -41,6 +47,21 @@ public struct MailState: Sendable, Equatable {
     }
 
     // MARK: reading
+
+    /// Whether the suite confirmed `uid` moved out of `mailbox` (it is not shown there again).
+    public func wasMovedAway(_ uid: Int64, from mailbox: String) -> Bool { movedAway[mailbox]?.contains(uid) ?? false }
+
+    /// A message put back into `mailbox` (an Undo) under its new UID: shown at once, newest first; the counts follow.
+    public mutating func putBack(_ header: MailHeader, in mailbox: String, from: String?) {
+        var page = pages[mailbox] ?? MailPage(mailbox: mailbox, items: [])
+        guard !page.items.contains(where: { $0.uid == header.uid }) else { return }
+        page.items.append(header)
+        page.items.sort { $0.uid > $1.uid }
+        pages[mailbox] = page
+        let unread: Int64 = header.isSeen ? 0 : 1
+        adjust(mailbox, messages: 1, unseen: unread)
+        if let from { adjust(from, messages: -1, unseen: -unread) }
+    }
 
     public func items(_ mailbox: String) -> [MailHeader] { pages[mailbox]?.items ?? [] }
 
@@ -90,6 +111,12 @@ public struct MailState: Sendable, Equatable {
         guard let i = pending.firstIndex(where: { $0.id == edit.id }) else { return }
         var e = pending.remove(at: i)
         e.confirmedAt = now
+        if case .move = e.kind {
+            var m = movedAway[e.mailbox] ?? []
+            m.append(contentsOf: e.uids)
+            if m.count > Self.movedMemory { m.removeFirst(m.count - Self.movedMemory) }
+            movedAway[e.mailbox] = m
+        }
         recent.removeAll { ($0.confirmedAt ?? now) < now.addingTimeInterval(-Self.recentWindow) }
         recent.append(e)
     }
@@ -124,6 +151,10 @@ public struct MailState: Sendable, Equatable {
     /// A page as the suite answered it (asked at `askedAt`), with the changes in flight or confirmed since laid over it.
     public mutating func merge(page: MailPage, for mailbox: String, askedAt: Date = .distantFuture) {
         var p = page
+        if let gone = movedAway[mailbox], !gone.isEmpty {
+            let g = Set(gone)
+            p.items.removeAll { g.contains($0.uid) }
+        }
         for e in overlay(askedAt: askedAt) where e.mailbox == mailbox {
             let uids = Set(e.uids)
             switch e.kind {

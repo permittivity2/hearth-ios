@@ -134,7 +134,7 @@ final class CidSchemeHandler: NSObject, WKURLSchemeHandler {
     func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) { live.remove(ObjectIdentifier(task)) }
 }
 
-/// The senders whose mail may load its images at once ("Always from this sender"), per account on this device.
+/// The senders whose mail may load its images at once ("Always show images / from <sender>"), per account on this device.
 enum RemoteImages {
     static func key(_ account: String) -> String { "remoteImages:\(account)" }
     static func allowed(_ sender: String?, account: String) -> Bool {
@@ -151,8 +151,9 @@ enum RemoteImages {
 // MARK: attachments to the drive
 
 /// Saving a message's attachments into the drive: the folder of Settings' "Attachment folder" (by default "Email
-/// Attachments" at the top, made when missing), each under a free name -- an upload of a name taken would replace the
-/// file, so the app numbers them itself ("a (2).pdf") -- big ones in parts; then "Open in Drive".
+/// Attachments" at the top, made when missing), each under a free name -- the suite numbers a name taken ("a (2).pdf",
+/// `on_conflict=rename`, hearthd 0.124.0); with an older suite, whose upload would replace the file, the app numbers
+/// them itself -- big ones in parts; then "Open in Drive".
 @MainActor
 @Observable
 final class AttachmentSaver {
@@ -197,25 +198,33 @@ final class AttachmentSaver {
             defer { try? FileManager.default.removeItem(at: tmp) }
             for (i, a) in atts.enumerated() {
                 let original = Files.safeName(a.name ?? "attachment-\(a.index)")
-                let name = FileNames.free(original, taken: taken)
-                busy = atts.count == 1 ? String(localized: "Saving \(name)") : String(localized: "Saving \(i + 1) of \(atts.count): \(name)")
-                progress = nil
                 let file = tmp.appendingPathComponent("\(i)-\(original)")
                 _ = try await api.downloadAttachment(uid: uid, index: a.index, mailbox: mailbox, to: file)
                 let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?.int64Value ?? 0
-                if size > singleUploadLimit {
+                let big = size > singleUploadLimit
+                // the suite numbers a name taken (hearthd 0.124.0 `on_conflict=rename`: no race with another upload);
+                // an older suite replaces, so the app numbers it itself from the folder's listing
+                let suiteRenames = big ? model.index.chunkedUploadTakesOnConflict : model.index.uploadTakesOnConflict
+                let name = suiteRenames ? original : FileNames.free(original, taken: taken)
+                busy = atts.count == 1 ? String(localized: "Saving \(name)") : String(localized: "Saving \(i + 1) of \(atts.count): \(name)")
+                progress = nil
+                var final = name
+                if big {
                     guard model.index.hasChunkedUploads else {
                         throw APIError(status: 413, message: String(localized: "\(name) is over 64 MB and this suite takes no uploads in parts"))
                     }
-                    _ = try await ChunkedUploader(api: api).upload(file: file, name: name, parent: folderId) { p in
+                    let item = try await ChunkedUploader(api: api).upload(file: file, name: name, parent: folderId, onConflict: suiteRenames ? "rename" : nil) { p in
                         Task { @MainActor in self.progress = p }
                     }
+                    if suiteRenames, !item.name.isEmpty { final = item.name }
                 } else {
-                    _ = try await api.driveUpload(parent: folderId, name: name, mimeType: a.type ?? Files.mimeType(for: file), file: file)
+                    let r = try await api.driveUpload(parent: folderId, name: name, mimeType: a.type ?? Files.mimeType(for: file), file: file,
+                                                      onConflict: suiteRenames ? "rename" : nil)
+                    if suiteRenames, let n = r.items?.first?.name, !n.isEmpty { final = n }
                 }
                 try? FileManager.default.removeItem(at: file)
-                taken.insert(name)
-                names.append(name)
+                taken.insert(final)
+                names.append(final)
             }
             saved = Saved(names: names, folder: chain.last?.name ?? String(localized: "Drive"), chain: chain)
         } catch {

@@ -324,16 +324,24 @@ struct DriveFolder: View {
         busy = String(localized: "Uploading \(name)"); progress = nil
         defer { busy = nil; progress = nil }
         do {
+            // a name already in the folder: the suite gives the new file the next free name ("a (2).jpg"), nothing is
+            // replaced (hearthd 0.124.0 `on_conflict=rename`); an older suite replaces it, as before
+            var final: String?
             if size > singleUploadLimit {
                 guard model.index.hasChunkedUploads else {
                     throw APIError(status: 413, message: String(localized: "\(name) is over 64 MB and this suite takes no uploads in parts"))
                 }
-                _ = try await ChunkedUploader(api: api).upload(file: file, name: name, parent: folderId) { p in
+                let rename = model.index.chunkedUploadTakesOnConflict
+                let item = try await ChunkedUploader(api: api).upload(file: file, name: name, parent: folderId, onConflict: rename ? "rename" : nil) { p in
                     Task { @MainActor in progress = p }
                 }
+                if rename && item.wasRenamed { final = item.name }
             } else {
-                _ = try await api.driveUpload(parent: folderId, name: name, mimeType: Files.mimeType(for: file), file: file)
+                let rename = model.index.uploadTakesOnConflict
+                let r = try await api.driveUpload(parent: folderId, name: name, mimeType: Files.mimeType(for: file), file: file, onConflict: rename ? "rename" : nil)
+                if rename, let it = r.items?.first, it.wasRenamed { final = it.name }
             }
+            if let final { notice = String(localized: "\(name) was there already: uploaded as \(final).") }
             tick += 1
         } catch { self.error = shownMessage(error) }
     }

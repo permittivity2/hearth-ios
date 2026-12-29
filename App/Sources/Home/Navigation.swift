@@ -81,9 +81,38 @@ extension AppModel {
     var suggestionsHere: [CalSuggestion] { mailSuggestions[active?.id ?? "-"] ?? [] }
 
     func loadMailSuggestions() async {
-        guard let ctx = active, ctx.index.hasCalendarSuggestions else { return }
+        // a suite that answers one message's suggestions (hearthd 0.124.0) is asked per message, never for them all
+        guard let ctx = active, ctx.index.hasCalendarSuggestions, !ctx.index.suggestionsByMessage else { return }
         if let s = try? await ctx.api.calendarSuggestions() { mailSuggestions[ctx.id] = s }
     }
+
+    private func suggestionKey(_ mailbox: String, _ uid: Int64) -> String { "\(active?.id ?? "-")|\(mailbox)|\(uid)" }
+
+    /// The suggestion the app already knows for a message (the long press's "Edit calendar entry"): from the one
+    /// message's answer, or from the whole list of an older suite.
+    func knownSuggestion(uid: Int64, mailbox: String, messageId: String? = nil) -> CalSuggestion? {
+        guard let ctx = active, ctx.index.hasCalendarSuggestions else { return nil }
+        if ctx.index.suggestionsByMessage { return messageSuggestions[suggestionKey(mailbox, uid)]?.first }
+        return MailToEvent.match(messageId: messageId, mailbox: mailbox, uid: uid, in: suggestionsHere)
+    }
+
+    /// The suggestion for this message, asked of the suite: only this message's (by Message-ID, else folder and UID)
+    /// where the suite answers that, else matched in the whole list.
+    func suggestion(for m: MailMessage?, uid: Int64, mailbox: String) async -> CalSuggestion? {
+        guard let ctx = active, ctx.index.hasCalendarSuggestions else { return nil }
+        if ctx.index.suggestionsByMessage {
+            guard let s = try? await ctx.api.calendarSuggestions(messageId: m?.messageId, uid: uid, mailbox: mailbox) else {
+                return messageSuggestions[suggestionKey(mailbox, uid)]?.first
+            }
+            messageSuggestions[suggestionKey(mailbox, uid)] = s
+            return s.first
+        }
+        await loadMailSuggestions()
+        return MailToEvent.match(messageId: m?.messageId, mailbox: mailbox, uid: uid, in: suggestionsHere)
+    }
+
+    /// After a save or a dismissal: what was known is asked afresh.
+    func forgetSuggestions() { messageSuggestions = [:] }
 }
 
 /// The toast over the tab bar.
@@ -104,6 +133,49 @@ struct ToastOverlay: View {
         }
         .animation(.easeInOut(duration: 0.2), value: model.toast)
         .allowsHitTesting(false)
+    }
+}
+
+/// The bar over the tab bar after a move (`MailBar`): "Archived" with Undo, or a refusal in the suite's words, until
+/// it is used, closed, or for eight seconds (a refusal twelve). The bar itself takes taps; the rest passes through.
+struct MailBarOverlay: View {
+    @Environment(AppModel.self) private var model
+    var body: some View {
+        VStack {
+            Spacer()
+            if let bar = model.mailBar {
+                HStack(spacing: 12) {
+                    Text(bar.words)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(bar.isError ? Color.red : Color.primary)
+                        .lineLimit(3)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("mailBarText")
+                    if let undo = bar.undo {
+                        Button("Undo") { Task { await model.undo(undo) } }
+                            .font(.subheadline.weight(.bold))
+                            .accessibilityIdentifier("mailBarUndo")
+                    }
+                    Button { model.mailBar = nil } label: { Image(systemName: "xmark") }
+                        .foregroundStyle(Theme.secondaryText)
+                        .accessibilityLabel("Close")
+                        .accessibilityIdentifier("mailBarClose")
+                }
+                .padding(.horizontal, 16).padding(.vertical, 12)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+                .shadow(radius: 4, y: 2)
+                .padding(.horizontal, 12)
+                .padding(.bottom, 64)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("mailBar")
+                .task(id: bar.id) {
+                    try? await Task.sleep(for: .seconds(bar.isError ? 12 : 8))
+                    if model.mailBar?.id == bar.id { model.mailBar = nil }
+                }
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: model.mailBar)
     }
 }
 

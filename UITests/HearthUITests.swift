@@ -485,12 +485,14 @@ final class HearthUITests: XCTestCase {
         if before > 0 { XCTAssertEqual(after, before - 1) }
         shot("31-read-after-open-badge-\(before)-to-\(after)")
 
-        // item 4: swipe right asks "Archive?"; only the tap archives (item 2: gone at once)
+        // item 4: swipe right shows Archive (0.9.0: a full swipe archives at once; a short one, a tap on the button)
+        // (item 2: gone at once)
         row(app, b).swipeRight()
-        let ask = app.buttons["Archive?"].firstMatch
-        XCTAssertTrue(ask.waitForExistence(timeout: 5), describe(app))
-        shot("32-swipe-right-archive-question")
-        ask.tap()
+        let ask = app.buttons["archiveConfirm"].firstMatch
+        if ask.waitForExistence(timeout: 3) {
+            shot("32-swipe-right-archive")
+            ask.tap()
+        }
         let gone = NSPredicate(format: "exists == false")
         expectation(for: gone, evaluatedWith: row(app, b))
         waitForExpectations(timeout: 2)
