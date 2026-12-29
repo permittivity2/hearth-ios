@@ -89,7 +89,7 @@ extension HearthUITests {
         XCTAssertFalse(app.buttons["swipeTrash"].firstMatch.exists, describe(app))
         shot("411-swipes-as-chosen")
         // (a row with no swipe action takes the simulator's quick swipe as a tap: the message may be open)
-        if messageOpen(app) { goBack(app) }
+        if isPhone && messageOpen(app) { goBack(app) }
         XCTAssertTrue(r.waitForExistence(timeout: 5), describe(app))
         // the images bar: "Always show images" / "from <sender>"
         row(app, "Lunch on Friday?").tap()
