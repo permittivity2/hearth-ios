@@ -76,7 +76,8 @@ extension HearthUITests {
         if !reset.exists { shot("fail-tab-reset") }
         reset.tap()
         sleep(1)
-        goBack(app)
+        // the bar takes the standard order at once (an older iOS rebuilds the tab and leaves the screen)
+        if element(app, "tabOrderReset").exists { goBack(app) }
         if UIDevice.current.userInterfaceIdiom == .phone { XCTAssertEqual(app.tabBars.buttons.element(boundBy: 0).label, "Search") }
 
         // blocked addresses
@@ -326,7 +327,7 @@ extension HearthUITests {
         let reset = app.buttons["Back to the standard order"].firstMatch
         for _ in 0..<3 where !(reset.exists && reset.isHittable) { app.swipeUp() }
         reset.tap(); sleep(1)
-        goBack(app)
+        if element(app, "tabOrderReset").exists { goBack(app) }
         // blocked addresses: block a masked address, see why, unblock
         openSettings(app, "settingsBlocked")
         let masked = "ios7-blk-\(s)@app-ios.mailmasker.dev"

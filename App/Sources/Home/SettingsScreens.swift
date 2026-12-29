@@ -19,7 +19,7 @@ struct TabOrderView: View {
     var body: some View {
         List {
             Section {
-                Button("Back to the standard order") { TabOrder.reset(account: account); load(); changed = true }
+                Button("Back to the standard order") { TabOrder.reset(account: account); load(); changed = false; model.tabOrderTick += 1 }
                     .accessibilityIdentifier("tabOrderReset")
             } footer: { Text("Search, Mail, Chat, Calendar, Drive, Contacts, Notes, then Settings.") }
             .hearthRow()
@@ -86,6 +86,7 @@ struct BlockedAddressesView: View {
     @State private var notice: String?
     @State private var working = false
     @State private var confirmUnblock: BlockedAddress?
+    @State private var askUnblock = false
 
     static let cacheKey = "blocks"
 
@@ -118,7 +119,7 @@ struct BlockedAddressesView: View {
                             if let why = b.why, !why.isEmpty { Text(why).font(.caption).foregroundStyle(Theme.secondaryText) }
                         }
                         Spacer()
-                        Button("Unblock") { confirmUnblock = b }
+                        Button("Unblock") { confirmUnblock = b; askUnblock = true }
                             .buttonStyle(.borderless)
                             .accessibilityIdentifier("unblock-\(b.address.lowercased())")
                     }
@@ -133,8 +134,8 @@ struct BlockedAddressesView: View {
         .searchable(text: $query, prompt: "Search blocked addresses")
         .refreshable { await load() }
         .task { await load() }
-        .alert("Let mail to \(confirmUnblock?.address ?? "") through again?", isPresented: Binding(get: { confirmUnblock != nil }, set: { if !$0 { confirmUnblock = nil } }), presenting: confirmUnblock) { item in
-            Button("Unblock") { Task { await unblock(item) } }.accessibilityIdentifier("confirmUnblock")
+        .alert("Let mail to \(confirmUnblock?.address ?? "") through again?", isPresented: $askUnblock) {
+            Button("Unblock") { if let b = confirmUnblock { Task { await unblock(b) } } }.accessibilityIdentifier("confirmUnblock")
             Button("Cancel", role: .cancel) {}
         }
     }
@@ -393,6 +394,7 @@ struct AIApprovalsView: View {
     @State private var error: String?
     @State private var reading: AIConsent?
     @State private var confirmWithdraw: AIConsent?
+    @State private var askWithdraw = false
 
     static let cacheKey = "ai:consents"
 
@@ -414,7 +416,7 @@ struct AIApprovalsView: View {
                         if c.available {
                             if c.inForce {
                                 Button("Read what is sent") { reading = c }.accessibilityIdentifier("aiRead-\(c.use)")
-                                Button("Withdraw", role: .destructive) { confirmWithdraw = c }.accessibilityIdentifier("aiWithdraw-\(c.use)")
+                                Button("Withdraw", role: .destructive) { confirmWithdraw = c; askWithdraw = true }.accessibilityIdentifier("aiWithdraw-\(c.use)")
                             } else {
                                 Button(c.stale ? "Read the new words and agree" : "Read and agree") { reading = c }
                                     .accessibilityIdentifier("aiAgree-\(c.use)")
@@ -432,8 +434,8 @@ struct AIApprovalsView: View {
         .refreshable { await load() }
         .task { await load() }
         .sheet(item: $reading) { c in AINoticeSheet(consent: c) { await agree(c) } }
-        .alert("Withdraw from \(confirmWithdraw?.name ?? "")? Nothing more is sent for it; what was sent is not recalled.", isPresented: Binding(get: { confirmWithdraw != nil }, set: { if !$0 { confirmWithdraw = nil } }), presenting: confirmWithdraw) { item in
-            Button("Withdraw", role: .destructive) { Task { await withdraw(item) } }.accessibilityIdentifier("confirmWithdraw")
+        .alert("Withdraw from \(confirmWithdraw?.name ?? "")? Nothing more is sent for it; what was sent is not recalled.", isPresented: $askWithdraw) {
+            Button("Withdraw", role: .destructive) { if let c = confirmWithdraw { Task { await withdraw(c) } } }.accessibilityIdentifier("confirmWithdraw")
             Button("Cancel", role: .cancel) {}
         }
     }

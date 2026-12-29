@@ -348,6 +348,7 @@ struct ContactsTrashView: View {
     @State private var loaded = false
     @State private var confirmEmpty = false
     @State private var confirmDestroy: Contact?
+    @State private var askDestroy = false
     @State private var notice: String?
 
     private var canPurge: Bool { model.index.abilities.isEmpty || model.index.canEmptyContactsTrash }
@@ -368,14 +369,14 @@ struct ContactsTrashView: View {
                         Spacer()
                         Button("Restore") { restore(c) }.buttonStyle(.borderless).accessibilityIdentifier("restore-\(c.displayName)")
                         if canPurge {
-                            Button { confirmDestroy = c } label: { Image(systemName: "trash.slash") }
+                            Button { confirmDestroy = c; askDestroy = true } label: { Image(systemName: "trash.slash") }
                                 .buttonStyle(.borderless).foregroundStyle(Theme.danger)
                                 .accessibilityLabel("Delete \(c.displayName) for good").accessibilityIdentifier("destroy-\(c.displayName)")
                         }
                     }
                     .hearthRow()
                     .swipeActions {
-                        if canPurge { Button("Delete for good", role: .destructive) { confirmDestroy = c } }
+                        if canPurge { Button("Delete for good", role: .destructive) { confirmDestroy = c; askDestroy = true } }
                     }
                 }
             }
@@ -395,8 +396,9 @@ struct ContactsTrashView: View {
                     }
                 }
             }
-            .alert("Delete \(confirmDestroy?.displayName ?? "") for good? It cannot be brought back.", isPresented: Binding(get: { confirmDestroy != nil }, set: { if !$0 { confirmDestroy = nil } }), presenting: confirmDestroy) { item in
-                Button("Delete for good", role: .destructive) { Task { await destroy(item) } }.accessibilityIdentifier("confirmDestroy")
+            // the card asked about is kept apart from the alert's own flag: the flag goes false before the button runs
+            .alert("Delete \(confirmDestroy?.displayName ?? "") for good? It cannot be brought back.", isPresented: $askDestroy) {
+                Button("Delete for good", role: .destructive) { if let c = confirmDestroy { Task { await destroy(c) } } }.accessibilityIdentifier("confirmDestroy")
                 Button("Cancel", role: .cancel) {}
             }
             .safeAreaInset(edge: .bottom) {
@@ -427,6 +429,7 @@ struct ContactsTrashView: View {
 
     private func destroy(_ c: Contact) async {
         guard let api = model.api else { return }
+        notice = String(localized: "Deleting \(c.displayName)…")
         do {
             try await api.contactDestroy(uid: c.uid)
             items.removeAll { $0.uid == c.uid }
