@@ -55,6 +55,8 @@ targets:
         BGTaskSchedulerPermittedIdentifiers: [$(HEARTH_BUNDLE_ID).mailcheck]
         NSCameraUsageDescription: The camera reads the QR code of your suite's connect link.
         NSFaceIDUsageDescription: Face ID unlocks the app.
+        NSContactsUsageDescription: Import from this phone copies your contacts into the app on this phone only. They are never sent to the server.
+        NSPhotoLibraryUsageDescription: A photo you pick goes on a contact or into a message.
         UILaunchScreen:
           UIColorName: ""
         UIApplicationSceneManifest:

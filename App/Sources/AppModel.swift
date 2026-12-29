@@ -30,6 +30,8 @@ final class AppModel {
     var online = true
     /// Bumped when a list should be asked again (an outbox round sent something, the app came back).
     var refreshTick = 0
+    /// Bumped when the person changes the order of the tabs (Settings, Tab order).
+    var tabOrderTick = 0
     /// A message a notification's tap asked for: the mail list of its account opens it.
     var openRequest: MailNotificationRoute?
     /// Light, dark or as the system is (Settings).
@@ -61,7 +63,8 @@ final class AppModel {
         let args = ProcessInfo.processInfo.arguments
         // `-HearthDemoInvites` (the UI tests, with the demo accounts): the invite box's three calls answered by a mock,
         // everything else offline
-        urlSession = args.contains("-HearthDemoInvites") ? DemoInvitesProtocol.session
+        urlSession = args.contains("-HearthDemoSuite") ? DemoSuiteProtocol.session
+            : args.contains("-HearthDemoInvites") ? DemoInvitesProtocol.session
             : args.contains("-HearthSimulateOffline") ? OfflineURLProtocol.session : .shared
         // `-HearthResetState` (the UI tests): a fresh install's state -- before the accounts are read
         if args.contains("-HearthResetState") {
@@ -74,6 +77,16 @@ final class AppModel {
         if args.contains("-HearthDemoAccounts") { DemoAccounts.seed(store: sessionStore, cache: rootCache) }
         // `-HearthDemoAddressBook` (with the demo accounts): the first one's calendar and contacts, from its copy
         if args.contains("-HearthDemoAddressBook") { DemoAddressBook.seed(cache: rootCache) }
+        // `-HearthDemoSuite` (with both): the 0.7.0 abilities listed too, answered by `DemoSuiteProtocol`
+        if args.contains("-HearthDemoSuite") {
+            let c = rootCache.scoped(DemoAccounts.first.id)
+            var i = c.get(Cache.indexKey, as: AbilityIndex.self)?.value ?? AbilityIndex()
+            i.abilities = i.abilities.filter { $0.id != "calendar-add" } + DemoSuiteProtocol.abilities
+            c.put(Cache.indexKey, i)
+            var card = c.get(ContactsQueue.cardKey("ann"), as: Contact.self)?.value
+            card?.hasPhoto = true
+            if let card { c.put(ContactsQueue.cardKey("ann"), card) }
+        }
         // `-HearthAppearance light|dark|system` and `-HearthSignInMode private|safari` (the UI tests)
         if let i = args.firstIndex(of: "-HearthAppearance"), i + 1 < args.count, let a = Appearance(rawValue: args[i + 1]) {
             UserDefaults.standard.set(a.rawValue, forKey: Appearance.key)
@@ -155,6 +168,39 @@ final class AppModel {
         // the poll's bookmark per account: the first check only sets the cursor
         await checkMail(notifyActive: false, notifyOthers: false)
         startForegroundPoll()
+        await scheduleAlarms()
+    }
+
+    // MARK: reminders (the events' display alarms as local notifications)
+
+    /// The display reminders of the next two weeks' events of every account, as local notifications (an email
+    /// reminder is the suite's to send). Asked again at the start, on the way back to the foreground and after an
+    /// event is saved; the earlier plan is replaced. Nothing is asked of the person here: the permission is asked when
+    /// a reminder is added.
+    func scheduleAlarms() async {
+        let center = UNUserNotificationCenter.current()
+        let settings = await center.notificationSettings()
+        guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else { return }
+        var fires: [(AlarmPlan.Fire, String)] = []
+        let now = Date()
+        let from = CalTime.day(now)
+        let to = CalTime.day(now.addingTimeInterval(15 * 86400))
+        for ctx in accounts where ctx.index.hasCalendar {
+            guard let list = try? await ctx.api.calendarEvents(from: from, to: to) else { continue }
+            fires += AlarmPlan.fires(list.items, now: now, account: ctx.id).map { ($0, ctx.id) }
+        }
+        let waiting = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix("alarm|") }
+        center.removePendingNotificationRequests(withIdentifiers: waiting)
+        for (f, account) in fires.sorted(by: { $0.0.at < $1.0.at }).prefix(48) {
+            let c = UNMutableNotificationContent()
+            c.title = f.title
+            c.body = f.body
+            if accounts.count > 1, let label = context(account)?.label { c.subtitle = label }
+            c.sound = .default
+            c.userInfo = ["kind": "alarm", "alarmAccount": account]
+            let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: f.at)
+            try? await center.add(UNNotificationRequest(identifier: f.id, content: c, trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)))
+        }
     }
 
     private func makeContext(_ record: AccountRecord) -> AccountContext {
@@ -335,6 +381,8 @@ final class AppModel {
     private func removeLocal(_ ctx: AccountContext) {
         sessionStore.removeAccount(ctx.id, redirect: AppConfig.redirectURI)
         ctx.cache.clearAll()
+        TabOrder.reset(account: ctx.id)
+        LocalContactsStore(account: ctx.id).removeAll()
         let gone = ctx.id
         Task { await Notifier.remove(account: gone) }
         accounts.removeAll { $0.id == ctx.id }
@@ -479,6 +527,7 @@ final class AppModel {
         await flushOutbox()
         refreshTick += 1
         startForegroundPoll()
+        await scheduleAlarms()
     }
 
     func wentToBackground() { stopForegroundPoll() }
@@ -525,7 +574,7 @@ enum Notifier {
             .filter { ($0.request.content.userInfo["account"] as? String) == account }.map(\.request.identifier)
         center.removeDeliveredNotifications(withIdentifiers: shown)
         let waiting = await center.pendingNotificationRequests()
-            .filter { ($0.content.userInfo["account"] as? String) == account }.map(\.identifier)
+            .filter { ($0.content.userInfo["account"] as? String) == account || ($0.content.userInfo["alarmAccount"] as? String) == account }.map(\.identifier)
         center.removePendingNotificationRequests(withIdentifiers: waiting)
     }
 }

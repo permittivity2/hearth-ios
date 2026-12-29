@@ -29,6 +29,12 @@ final class CalendarModel {
     var loading = false
     /// Bumped by a write, so the ranges are asked again.
     var tick = 0
+    /// What the last save mailed the guests, in words (shown over the calendar until the next change).
+    var notice: String?
+    /// An event the editor moved to another calendar (its page reads it there).
+    var moved: EventRef?
+    /// The invitations from people of the suite waiting for an answer.
+    var invitationsWaiting = 0
 
     static let calendarsKey = "cal:calendars"
     static let hiddenKey = "cal:hidden"

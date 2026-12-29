@@ -16,7 +16,9 @@ struct ContactsRoot: View {
                 NavigationSplitView {
                     ContactsList(selection: $selection, editing: $editing)
                 } detail: {
-                    if let selection {
+                    if let selection, selection.hasPrefix("phone:") {
+                        LocalContactDetail(id: String(selection.dropFirst(6))).id(selection)
+                    } else if let selection {
                         ContactDetail(uid: selection, editing: $editing, gone: { self.selection = nil }).id(selection)
                     } else {
                         EmptyState(systemImage: "person.crop.circle", text: "No contact selected")
@@ -26,7 +28,8 @@ struct ContactsRoot: View {
                 MoreAwareStack {
                     ContactsList(selection: nil, editing: $editing)
                         .navigationDestination(for: String.self) { uid in
-                            ContactDetail(uid: uid, editing: $editing, gone: nil)
+                            if uid.hasPrefix("phone:") { LocalContactDetail(id: String(uid.dropFirst(6))) }
+                            else { ContactDetail(uid: uid, editing: $editing, gone: nil) }
                         }
                 }
             }
@@ -59,6 +62,8 @@ struct ContactsList: View {
     @State private var showTrash = false
     @State private var loading = false
     @State private var reload: Task<Void, Never>?
+    @State private var phoneContacts: [LocalContact] = []
+    @State private var showPhoneImport = false
 
     private var sync: ContactsSync { ContactsSync.shared }
     private var queue: ContactsQueue { ContactsQueue(cache: model.cache) }
@@ -107,6 +112,8 @@ struct ContactsList: View {
                     Divider()
                     Button { showTrash = true } label: { Label("Trash", systemImage: "trash") }
                         .accessibilityIdentifier("contactsTrashButton")
+                    Button { showPhoneImport = true } label: { Label("Import from this phone", systemImage: "iphone") }
+                        .accessibilityIdentifier("phoneImportMenu")
                 } label: {
                     Image(systemName: filter == .all ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
                 }
@@ -122,6 +129,8 @@ struct ContactsList: View {
             }
         }
         .sheet(isPresented: $showTrash) { ContactsTrashView() }
+        .sheet(isPresented: $showPhoneImport) { PhoneImportView { loadPhone() } }
+        .onAppear(perform: loadPhone)
         .task(id: "\(model.refreshTick)-\(model.active?.id ?? "")") { await load() }
         .onChange(of: sync.tick) { _, _ in
             if let c = model.cache.get(ContactsQueue.listKey, as: [Contact].self) { server = c.value }
@@ -145,7 +154,30 @@ struct ContactsList: View {
                         ForEach(sections[letter]!.sorted { $0.sortKey < $1.sortKey }) { row($0) }
                     } header: { Text(letter) }
                 }
+                let phone = filter == .all ? phoneContacts.filter { $0.matches(query) } : []
+                if !phone.isEmpty {
+                    Section {
+                        ForEach(phone) { p in
+                            NavigationLink(value: "phone:\(p.id)") {
+                                HStack(spacing: 12) {
+                                    Initials(name: p.displayName)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(p.displayName).font(.body.weight(.semibold)).lineLimit(1)
+                                        Label(PhoneContactsWords.marker, systemImage: "iphone").font(.caption).foregroundStyle(Theme.secondaryText)
+                                    }
+                                    Spacer(minLength: 0)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .tag("phone:\(p.id)")
+                            .hearthRow()
+                            .accessibilityIdentifier("phoneContact-\(p.displayName)")
+                        }
+                    } header: { Text(PhoneContactsWords.marker) } footer: { Text(PhoneContactsWords.promise) }
+                }
     }
+
+    private func loadPhone() { phoneContacts = LocalContactsStore(account: model.active?.id ?? "-").load() }
 
     @ViewBuilder private func statusRows(ops: [ContactOp]) -> some View {
         let waiting = ops.filter { !$0.refused }
@@ -314,11 +346,17 @@ struct ContactsTrashView: View {
     @State private var days: Int?
     @State private var error: String?
     @State private var loaded = false
+    @State private var confirmEmpty = false
+    @State private var confirmDestroy: Contact?
+    @State private var notice: String?
+
+    private var canPurge: Bool { model.index.abilities.isEmpty || model.index.canEmptyContactsTrash }
 
     var body: some View {
         NavigationStack {
             List {
                 if let error { ErrorLine(message: error).listRowBackground(Color.clear) }
+                if let notice { Text(notice).font(.footnote).foregroundStyle(Theme.secondaryText).listRowBackground(Color.clear).accessibilityIdentifier("trashNotice") }
                 if loaded && items.isEmpty { EmptyState(systemImage: "trash", text: "The trash is empty").listRowBackground(Color.clear) }
                 ForEach(items) { c in
                     HStack {
@@ -329,14 +367,35 @@ struct ContactsTrashView: View {
                         }
                         Spacer()
                         Button("Restore") { restore(c) }.buttonStyle(.borderless).accessibilityIdentifier("restore-\(c.displayName)")
+                        if canPurge {
+                            Button { confirmDestroy = c } label: { Image(systemName: "trash.slash") }
+                                .buttonStyle(.borderless).foregroundStyle(Theme.danger)
+                                .accessibilityLabel("Delete for good").accessibilityIdentifier("destroy-\(c.displayName)")
+                        }
                     }
                     .hearthRow()
+                    .swipeActions {
+                        if canPurge { Button("Delete for good", role: .destructive) { confirmDestroy = c } }
+                    }
                 }
             }
             .hearthList()
             .navigationTitle("Trash")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                if canPurge && !items.isEmpty {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Empty", role: .destructive) { confirmEmpty = true }.accessibilityIdentifier("emptyTrashButton")
+                    }
+                }
+            }
+            .confirmationDialog("Delete all \(items.count) contacts in the trash for good? They cannot be brought back.", isPresented: $confirmEmpty, titleVisibility: .visible) {
+                Button("Empty the trash", role: .destructive) { Task { await emptyTrash() } }.accessibilityIdentifier("confirmEmptyTrash")
+            }
+            .confirmationDialog("Delete \(confirmDestroy?.displayName ?? "") for good? It cannot be brought back.", isPresented: Binding(get: { confirmDestroy != nil }, set: { if !$0 { confirmDestroy = nil } }), titleVisibility: .visible) {
+                Button("Delete for good", role: .destructive) { if let c = confirmDestroy { Task { await destroy(c) } } }.accessibilityIdentifier("confirmDestroy")
+            }
             .safeAreaInset(edge: .bottom) {
                 if let days { Text("Contacts stay in the trash for \(days) days.").font(.footnote).foregroundStyle(Theme.secondaryText).padding(8) }
             }
@@ -351,6 +410,26 @@ struct ContactsTrashView: View {
         do { let t = try await api.contactsTrash(); items = t.items; days = t.days; error = nil; model.cache.put("contacts:trash", t.items) }
         catch { self.error = shownMessage(error) }
         loaded = true
+    }
+
+    private func emptyTrash() async {
+        guard let api = model.api else { return }
+        do {
+            let r = try await api.contactsEmptyTrash()
+            notice = r.failedCount > 0 ? String(localized: "\(r.deletedCount) deleted for good; \(r.failedCount) could not be.") : String(localized: "\(r.deletedCount) deleted for good.")
+            error = nil
+            await load()
+        } catch { self.error = shownMessage(error) }
+    }
+
+    private func destroy(_ c: Contact) async {
+        guard let api = model.api else { return }
+        do {
+            try await api.contactDestroy(uid: c.uid)
+            items.removeAll { $0.uid == c.uid }
+            notice = String(localized: "\(c.displayName) deleted for good."); error = nil
+            model.cache.put("contacts:trash", items)
+        } catch { self.error = shownMessage(error) }
     }
 
     private func restore(_ c: Contact) {

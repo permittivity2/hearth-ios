@@ -1,5 +1,6 @@
 import SwiftUI
 import QuickLook
+import SafariServices
 import HearthAPI
 import HearthCache
 
@@ -18,6 +19,8 @@ struct MessageView: View {
     @State private var preview: URL?
     @State private var downloading: Int?
     @State private var moving = false
+    /// A footer link of the account's own suite, handled in the app (`FooterLink`).
+    @State private var footer: FooterSheet?
 
     var body: some View {
         ScrollView {
@@ -48,8 +51,11 @@ struct MessageView: View {
                         }
                         .card()
                     }
-                    Text(m.text ?? "").textSelection(.enabled).font(.body)
+                    // links tappable: the suite's own (the block link, add to calendar) open in the app, others the browser
+                    Text(Self.linked(m.text ?? "")).textSelection(.enabled).font(.body)
+                        .tint(Theme.tint)
                         .accessibilityIdentifier("messageText")
+                        .environment(\.openURL, OpenURLAction { url in handle(url, in: m) })
                 }
                 .padding()
                 .frame(maxWidth: 820, alignment: .leading)
@@ -89,12 +95,43 @@ struct MessageView: View {
             }
         }
         .quickLookPreview($preview)
+        .sheet(item: $footer) { f in
+            switch f.kind {
+            case .block: BlockFromMessageSheet(message: f.message, link: f.url)
+            case .calendar: AddToCalendarSheet(message: f.message, link: f.url)
+            case .web: SafariSheet(url: f.url).ignoresSafeArea()
+            }
+        }
         .confirmationDialog("Move to", isPresented: $moving) {
             ForEach(folders.filter { $0.name != mailbox }, id: \.name) { f in
                 Button(f.name) { Task { await move(to: f.name) } }
             }
         }
         .task { await load() }
+    }
+
+    /// The text with its web and mail addresses as links.
+    static func linked(_ text: String) -> AttributedString {
+        var a = AttributedString(text)
+        for (r, url) in text.linkedRanges() {
+            guard let lo = AttributedString.Index(r.lowerBound, within: a), let hi = AttributedString.Index(r.upperBound, within: a) else { continue }
+            a[lo..<hi].link = url
+            a[lo..<hi].underlineStyle = .single
+        }
+        return a
+    }
+
+    /// A tapped link: the current account's suite in the app (the block link with block-address, add to calendar with
+    /// the calendar, any other page of it in the app's web sheet), a mail address in a new message, the rest the browser.
+    private func handle(_ url: URL, in m: MailMessage) -> OpenURLAction.Result {
+        switch FooterLink.classify(url, baseDomain: model.baseDomain) {
+        case .block: footer = FooterSheet(kind: .block, url: url, message: m)
+        case .calendar: footer = FooterSheet(kind: .calendar, url: url, message: m)
+        case .suite(let u): footer = FooterSheet(kind: .web, url: u, message: m)
+        case .mail(let to): compose = ComposeDraft(to: to)
+        case .external: return .systemAction
+        }
+        return .handled
     }
 
     private func load() async {

@@ -21,6 +21,9 @@ struct SearchView: View {
     @State private var editingContact: ContactEditTarget?
     @State private var editingEvent: EventEditTarget?
     @State private var searchCalendar = CalendarModel()
+    /// Ask (`search ai=1`): offered only while the account's agreement to the search's AI notice is in force.
+    @State private var useAI = false
+    @State private var consents: AIConsentList?
 
     enum Destination: Hashable {
         case mail(String, Int64)
@@ -33,8 +36,10 @@ struct SearchView: View {
     var body: some View {
         NavigationStack(path: $path) {
             List {
+                aiRow
                 if let busy { HStack { ProgressView(); Text(busy).font(.footnote) }.hearthRow() }
                 if let error { ErrorLine(message: error).listRowBackground(Color.clear) }
+                if let ai = answer?.answer { aiAnswer(ai) }
                 if let answer {
                     let names = sourceNames(answer)
                     // the sources that found something: a segmented row while it fits, a menu past four
@@ -108,6 +113,59 @@ struct SearchView: View {
         .quickLookPreview($preview)
         .sheet(item: $editingContact) { ContactEditor(original: $0.original) { _ in } }
         .sheet(item: $editingEvent, onDismiss: { searchCalendar.tick += 1 }) { EventEditor(target: $0, cm: searchCalendar) }
+        .task(id: "\(model.active?.id ?? "")-\(model.refreshTick)") { await loadConsents() }
+        // back from Settings › AI approvals: the switch follows at once
+        .onAppear { Task { await loadConsents() } }
+    }
+
+    private var searchConsent: AIConsent? { consents?["search"] }
+
+    /// "Use AI" where the agreement is in force; where the suite offers Ask but the person has not agreed, one line
+    /// pointing to Settings.
+    @ViewBuilder private var aiRow: some View {
+        if let c = searchConsent, c.available {
+            if c.inForce {
+                Toggle(isOn: $useAI) {
+                    Label("Use AI", systemImage: "sparkles")
+                }
+                .accessibilityIdentifier("useAIToggle")
+                .hearthRow()
+            } else {
+                Text(c.stale ? "Ask the AI: its words changed; agree again in Settings › AI approvals." : "Ask the AI: agree to it first in Settings › AI approvals.")
+                    .font(.footnote).foregroundStyle(Theme.secondaryText)
+                    .listRowBackground(Color.clear)
+                    .accessibilityIdentifier("aiPointer")
+            }
+        }
+    }
+
+    /// The AI's answer above the results, with the hits it rests on (a tap opens one as any hit).
+    private func aiAnswer(_ a: SearchAIAnswer) -> some View {
+        Section {
+            VStack(alignment: .leading, spacing: 8) {
+                if let words = a.answer, !words.isEmpty {
+                    Text(words).textSelection(.enabled).accessibilityIdentifier("aiAnswerText")
+                } else if let s = a.stateWords {
+                    Text(s).foregroundStyle(Theme.secondaryText).accessibilityIdentifier("aiAnswerText")
+                }
+            }
+            .hearthRow()
+            ForEach(Array((a.cited ?? []).enumerated()), id: \.offset) { _, hit in
+                Button { open(hit) } label: { SearchHitRow(hit: hit) }
+                    .foregroundStyle(.primary)
+                    .hearthRow()
+                    .accessibilityIdentifier("aiCited-\(hit.title ?? "")")
+            }
+        } header: {
+            Label((a.cited ?? []).isEmpty ? "AI answer" : "AI answer · sources", systemImage: "sparkles")
+        }
+    }
+
+    private func loadConsents() async {
+        guard let api = model.api, model.index.abilities.isEmpty || model.index.hasAIConsents else { consents = nil; return }
+        if consents == nil, let c = model.cache.get(AIApprovalsView.cacheKey, as: AIConsentList.self) { consents = c.value }
+        if let l = try? await api.aiConsents() { consents = l; model.cache.put(AIApprovalsView.cacheKey, l) }
+        if !(searchConsent?.inForce ?? false) { useAI = false }
     }
 
     private func sourceNames(_ a: SearchAnswer) -> [String] {
@@ -133,7 +191,13 @@ struct SearchView: View {
         guard !q.isEmpty else { return }
         searching = true
         defer { searching = false }
-        do { answer = try await api.search(q); error = nil; source = "all" }
+        do { answer = try await api.search(q, ai: useAI && (searchConsent?.inForce ?? false)); error = nil; source = "all" }
+        catch let e as APIError where e.status == 409 && e.details?["consent_required"] == .bool(true) {
+            // the agreement went meanwhile (withdrawn elsewhere, or its words changed): the pointer shows again
+            self.error = e.message
+            useAI = false
+            await loadConsents()
+        }
         catch { self.error = shownMessage(error) }
     }
 

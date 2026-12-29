@@ -950,7 +950,7 @@ final class HearthUITests: XCTestCase {
         XCTAssertEqual(note, "One of your addresses.")
         // typed foreign: the app lets it go, the suite refuses in its words
         let note2 = useOther(app, "x@example.info")
-        XCTAssertEqual(note2, "Not in your list: the suite decides when you send.")
+        XCTAssertEqual(note2, "Not in your list: the suite may refuse it when you send.")
         app.buttons["sendButton"].tap()
         let refused = refusal(app, containing: "'x@example.info' is not one of your addresses: you may send only from")
         if !refused.waitForExistence(timeout: 15) { shot("fail-93") }

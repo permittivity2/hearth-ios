@@ -61,8 +61,8 @@ App Store build, no IPA.
   the account's own address; a new message from the account's own. The **From** row at the top of the editor opens
   the account's addresses (searchable once there are more than eight: an account may hold well over a thousand, the
   list is lazy) and **Use another address**: type one, e.g. a masked address made up for this message at the own
-  domain (tapping the `*@<local>.<bd>` row starts it). The app says whether it is one of yours; the suite decides,
-  and a refusal shows at the top of the editor in the suite's own sentence. The choice belongs to that message only;
+  domain (tapping the `*@<local>.<bd>` row starts it). The app says whether it is one of yours; the suite may refuse
+  one, and a refusal shows at the top of the editor in the suite's own sentence. The choice belongs to that message only;
   a saved draft keeps its From (`mail-draft-save` `from`), the outbox keeps it while offline. An older suite without
   the ability: the account's address and its own domain.
 - **Contacts** (0.6.0, the suite's `contacts-*` abilities, hearthd 0.97.0 and later): the whole address book from the
@@ -75,7 +75,7 @@ App Store build, no IPA.
   sent at once when the suite answers, kept when offline (shown at once, "1 change waits to be sent") and sent with the
   mail outbox on the network's return, the foreground and the start; a new card made offline carries a device uid
   until the suite names it; a refusal stays with Send again / Discard. The suite's photos are not fetched (the API
-  gives a photo's type and size only): initials stand in.
+  gives a photo's type and size only): initials stand in. (0.7.0: photos -- see below.)
 - **Calendar** (0.6.0, `calendars`, `calendar-events`, `calendar-event|add|update|delete`): Month, Week, Day and Agenda
   (60 days), Today, back and forward (or a swipe), each calendar on or off on this device, a new calendar for an
   account without one, the AI's suggestions from mail where the suite has them (Save / Dismiss). Times show in the
@@ -85,12 +85,40 @@ App Store build, no IPA.
   `recurrence_id`: an override or an EXDATE in the series' file) or **All events in the series**. Only changed fields
   are sent, with the etag. On an iPad the month's days carry their events' titles; on an iPhone dots, with the chosen
   day's events under the month. Writes need the network (no offline queue for events); the copy of every range looked
-  at opens offline. **No reminders**: the API carries no alarms of an event, so the app raises none.
-- **Tabs with Calendar and Contacts**: an iPhone's bar is unchanged (Mail, Drive, Notes, Search, More) and More lists
-  Calendar, Contacts, Chat and Settings; an iPad's top bar holds Mail, Drive, Notes, More and Settings with Search at
-  its end -- More there shows Calendar, Contacts and Chat under a switch of its own, each screen whole beneath it
-  (eight names in a row put Settings behind an arrow; tabs kept out of the bar came back into it once visited). Both appear only where the suite's index lists them. Search opens a contact or
-  an event hit in the app.
+  at opens offline. (0.7.0: guests, reminders, invitations, calendar edits -- see below.)
+- **The tabs in your order** (0.7.0): Search, Mail, Chat, Calendar, Drive, Contacts, Notes, then Settings by default;
+  Settings, **Tab order** moves any of them (drag with Edit, or the arrows), kept per account on this device; Back to
+  the standard order. An iPhone's bar shows the first four and More the rest (UIKit's own More > Edit is switched off:
+  it would not be kept); an iPad's top bar shows the first four besides Search (its icon at the bar's end, where iOS
+  puts a search tab), More the rest under a switch. The app always opens on Mail. Tabs appear only where the suite's
+  index lists them. Search opens a contact or an event hit in the app (by the hit's own handles since hearthd 0.120.0).
+- **0.7.0 (hearthd 0.120.0)**: **reply-from** defaults to mail-read's `reply_from` (the suite's reply identity)
+  when the suite gives it, and every send says `from_chosen` -- true when the person picked the From (the suite then
+  sends it as it is), false when the app only defaulted it. **Settings**: **Blocked addresses** (blocked-list with
+  each block's `why`, search, block-address, unblock-address -- in the app, no browser), **Identities** (all of them,
+  a hundred at a time as the list scrolls, searched by the suite; edit name, organization, reply-to, Bcc, signature,
+  default; add; delete -- the suite's sentence when it refuses, the default included), **AI approvals** (each use with
+  its notice in full; Agree sends the notice's sha, Withdraw; a use the suite does not set up says why). **Search**:
+  a **Use AI** switch (Ask, `ai=1`) while the search's AI agreement is in force, the answer with the hits it cites;
+  otherwise one line pointing to Settings > AI approvals. **Calendar**: guests -- any email address, required or
+  optional, each one's answer -- mailed the invitation by the suite on save (what was mailed shows over the calendar),
+  "Send the invitation again" for the organizer; reminders (minutes before; a notification -- raised on this device
+  as a local notification for the next two weeks' events -- or an email the suite sends); **Invitations** from people
+  of the suite with Yes / Maybe / No (an account without a calendar is offered one first); Edit calendars (rename,
+  recolour, delete after a question); an event moved to another calendar from its editor; the suite's
+  `occurrence_key` for one occurrence of a series. **Contacts**: the photo shown, set from Photos (a JPEG of 800
+  points at most), taken off; the trash emptied or one card deleted for good, each asked first. **Import from this
+  phone**: the phone's own contacts (iOS asks only when the button is pressed) copied into a store of this device
+  alone, shown marked "On this phone only" and **never sent to the server** -- the screen says so: "Contacts imported
+  here stay on this phone only. They are never sent to the server. Syncing contacts to the server will need an
+  encrypted account." **Footer links**: links in a message are tappable; one of the current account's own suite
+  (derived from the account, never a fixed domain) is handled in the app -- the click-to-block link lists the
+  account's addresses the message came to with Block (block-address), "Add this to your calendar" makes an event from
+  the message (or opens the suite's page in the app's web sheet), any other page of the suite opens in the app's web
+  sheet; other links open the browser. Universal Links (a tap in another app opening this one) need the paid Apple
+  Developer Program's Team ID and are not built: the suite would serve `/.well-known/apple-app-site-association` on
+  `login.<bd>` and `calendar.<bd>` naming `<TeamID>.com.silverliningsllc.hearth` with the paths `/block/*` and
+  `/app/m/*`, and the app would carry the Associated Domains entitlement `applinks:login.<bd>`, `applinks:calendar.<bd>`.
 - **The connect link** `https://account.<bd>/app/connect?u=<email>` and `hearth://connect?bd=<bd>&u=<email>` fill
   the suite and the address; the address goes to the login as `login_hint`. The QR scanner (VisionKit) reads the
   same link. Typing the base domain works too. See `docs/connect-link.md`.

@@ -133,6 +133,9 @@ public struct MailMessage: Codable, Sendable, Hashable {
     /// `original_to`): the reply-from looks there too.
     public var deliveredTo: String?
     public var originalTo: String?
+    /// The masked address a reply goes out from by default (the suite's reply identity: the address the message came
+    /// to, while it is still the account's and not blocked); nil: the account's own address (hearthd 0.120.0).
+    public var replyFrom: String?
     public var subject: String?
     public var date: String?
     public var messageId: String?
@@ -151,14 +154,19 @@ public struct SendMailRequest: Codable, Sendable, Hashable {
     public var text: String
     public var from: String?
     public var inReplyTo: String?
-    public init(to: [String], cc: [String] = [], bcc: [String] = [], subject: String, text: String, from: String? = nil, inReplyTo: String? = nil) {
+    /// Whether the person chose the From (true) or the app only defaulted it (false): a chosen From is sent as it is,
+    /// a defaulted one may be taken over by the suite's reply identity (`from_chosen`, hearthd 0.120.0). nil: not sent.
+    public var fromChosen: Bool?
+    public init(to: [String], cc: [String] = [], bcc: [String] = [], subject: String, text: String, from: String? = nil, inReplyTo: String? = nil, fromChosen: Bool? = nil) {
         self.to = to; self.cc = cc; self.bcc = bcc; self.subject = subject; self.text = text; self.from = from; self.inReplyTo = inReplyTo
+        self.fromChosen = fromChosen
     }
 }
 
 public struct SendMailResult: Codable, Sendable, Hashable {
     public var messageId: String?
     public var from: String?
+    public var fromChosen: LooseBool?
     public var queued: String?
     public var draftUid: Int64?
 }
@@ -229,11 +237,61 @@ public struct SearchHit: Codable, Sendable, Hashable {
     public var when: String?
     public var url: String?
     public var folder: String?
+    /// A message's UID (mail hits); the other kinds' `uid` is a text (a contact's, an event's): `uidText`.
     public var uid: Int64?
+    /// The handle the hit's own ability takes (hearthd 0.120.0): a note's or a drive item's number, a contact's or an
+    /// event's uid -- as text, whichever the suite sent.
+    public var handle: String?
+    public var uidText: String?
+    public var mailbox: String?
+    public var calendarId: String?
+    public var file: String?
+    public var bookId: String?
+    /// The source an AI answer's cited hit came from (mail, notes, files, calendar, contacts).
+    public var source: String?
+
+    enum CodingKeys: String, CodingKey {
+        case kind, title, snippet, when, url, folder, uid, handle = "id", mailbox, calendarId, file, bookId, source
+    }
+
+    public init(kind: String? = nil, title: String? = nil, snippet: String? = nil, when: String? = nil, url: String? = nil,
+                folder: String? = nil, uid: Int64? = nil, handle: String? = nil, mailbox: String? = nil,
+                calendarId: String? = nil, file: String? = nil, bookId: String? = nil, uidText: String? = nil) {
+        self.kind = kind; self.title = title; self.snippet = snippet; self.when = when; self.url = url; self.folder = folder
+        self.uid = uid; self.handle = handle; self.mailbox = mailbox; self.calendarId = calendarId; self.file = file
+        self.bookId = bookId; self.uidText = uidText ?? uid.map(String.init)
+    }
+
+    /// Every field read loosely: a number or a text, whichever the suite sent (a contact's uid is text, a message's a number).
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func text(_ k: CodingKeys) -> String? {
+            if let s = try? c.decode(String.self, forKey: k) { return s }
+            if let i = try? c.decode(Int64.self, forKey: k) { return String(i) }
+            if let d = try? c.decode(Double.self, forKey: k) { return String(Int64(d)) }
+            return nil
+        }
+        kind = text(.kind); title = text(.title); snippet = text(.snippet); when = text(.when); url = text(.url)
+        folder = text(.folder); handle = text(.handle); mailbox = text(.mailbox); calendarId = text(.calendarId)
+        file = text(.file); bookId = text(.bookId); source = text(.source)
+        uidText = text(.uid)
+        uid = uidText.flatMap { Int64($0) }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(kind, forKey: .kind); try c.encodeIfPresent(title, forKey: .title)
+        try c.encodeIfPresent(snippet, forKey: .snippet); try c.encodeIfPresent(when, forKey: .when)
+        try c.encodeIfPresent(url, forKey: .url); try c.encodeIfPresent(folder, forKey: .folder)
+        if let uid { try c.encode(uid, forKey: .uid) } else { try c.encodeIfPresent(uidText, forKey: .uid) }
+        try c.encodeIfPresent(handle, forKey: .handle); try c.encodeIfPresent(mailbox, forKey: .mailbox)
+        try c.encodeIfPresent(calendarId, forKey: .calendarId); try c.encodeIfPresent(file, forKey: .file)
+        try c.encodeIfPresent(bookId, forKey: .bookId); try c.encodeIfPresent(source, forKey: .source)
+    }
 
     /// The message a mail hit names: the fields, else `_mbox`/`_uid` of its webmail link.
     public var mailTarget: (mailbox: String, uid: Int64)? {
-        var box = folder
+        var box = mailbox ?? folder
         var id = uid
         if let url, let comps = URLComponents(string: url) {
             for item in comps.queryItems ?? [] {
@@ -258,6 +316,28 @@ public struct SearchAnswer: Codable, Sendable, Hashable {
     public var q: String?
     public var sources: [String]?
     public var results: [String: SearchSource]?
+    /// Ask's answer (`ai=1`, hearthd 0.120.0).
+    public var answer: SearchAIAnswer?
+}
+
+/// The AI's answer to a search with `ai=1`: `state` answered | off_topic | capped | busy | error, the words, the hits it
+/// rests on (each with its `source`).
+public struct SearchAIAnswer: Codable, Sendable, Hashable {
+    public var state: String?
+    public var answer: String?
+    public var cited: [SearchHit]?
+    public var queries: JSONValue?
+
+    /// What to show when there is no answer in words.
+    public var stateWords: String? {
+        switch state {
+        case "answered", nil: return nil
+        case "off_topic": return String(localized: "The AI answers questions about your own mail, notes, files, calendar and contacts only.")
+        case "capped": return String(localized: "The AI has answered as many questions as the suite allows today. Try again tomorrow.")
+        case "busy": return String(localized: "The AI is busy. Try again in a moment.")
+        default: return String(localized: "The AI could not answer this time.")
+        }
+    }
 }
 
 // MARK: drive

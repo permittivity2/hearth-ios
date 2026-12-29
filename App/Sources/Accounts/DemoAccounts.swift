@@ -91,7 +91,7 @@ final class DemoInvitesProtocol: URLProtocol, @unchecked Sendable {
         return #"{"default": "\#(me)", "own_domain": "*@\#(local).\#(bd)", "total": \#(items.count), "items": [\#(items.joined(separator: ","))], "rule": "you may send from \#(me), any address at \#(local).\#(bd), 40 aliases or any address at catchall.example"}"#
     }
 
-    private static func mail(host: String, path: String, body: Data) -> (Int, String) {
+    static func mail(host: String, path: String, body: Data) -> (Int, String) {
         let d = JSONDecoder(); d.keyDecodingStrategy = .convertFromSnakeCase
         let ids = try? d.decode(MailIdentities.self, from: Data(identities(host: host).utf8))
         if path == "/api/v1/mail/identities" { return (200, identities(host: host)) }
@@ -102,7 +102,7 @@ final class DemoInvitesProtocol: URLProtocol, @unchecked Sendable {
         return (202, #"{"message_id": "<demo@\#(host)>", "from": "\#(from)", "queued": "queued as DEMO"}"#)
     }
 
-    private static func answer(host: String, method: String, body: Data) -> (Int, String) {
+    static func answer(host: String, method: String, body: Data) -> (Int, String) {
         let frozen = left[host] == nil
         let n = left[host] ?? 5
         switch method {

@@ -51,12 +51,22 @@ public struct CalEvent: Codable, Sendable, Hashable, Identifiable {
     public var sequence: Int?
     public var created: String?
     public var lastModified: String?
+    // guests and reminders (hearthd 0.120.0)
+    public var alarms: [CalAlarm]?
+    public var organizer: CalPerson?
+    public var attendees: [CalAttendee]?
+    @LooseBool public var isOrganizer: Bool
+    /// The suite's key of this occurrence (every occurrence of a series, the first one too); what `recurrence_id` takes.
+    public var occurrenceKey: String?
+    /// What a save mailed the guests (the answer of calendar-add/update).
+    public var invitations: InvitationsSent?
 
     public init(calendar: String, file: String, title: String?, start: String, end: String?, allDay: Bool = false,
                 recurring: Bool = false, recurrenceId: String? = nil, location: String? = nil, color: String? = nil) {
         self.calendar = calendar; self.file = file; self.title = title; self.start = start; self.end = end
         self.allDay = allDay; self.recurring = recurring; self.recurrenceId = recurrenceId; self.location = location; self.color = color
         self.changed = false
+        self.isOrganizer = false
     }
 
     /// One row per occurrence: the calendar, the file and the occurrence.
@@ -85,6 +95,7 @@ public struct CalEvent: Codable, Sendable, Hashable, Identifiable {
     /// of a series) its start written as the series' keys are -- in the suite's zone, `20260120T100000` or `20260120`.
     public func occurrenceKey(suiteZone: TimeZone?) -> String? {
         if let r = recurrenceId, !r.isEmpty { return r }
+        if recurring, let k = occurrenceKey, !k.isEmpty { return k }
         guard recurring, let s = startDate else { return nil }
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
@@ -105,6 +116,153 @@ public struct CalEventList: Codable, Sendable, Equatable {
     public init(items: [CalEvent], from: String? = nil, to: String? = nil, timezone: String? = nil) {
         self.items = items; self.from = from; self.to = to; self.timezone = timezone
     }
+}
+
+/// A reminder: minutes before the start (negative: after) and how -- display (a notification) or email. One set at a
+/// fixed time or before the end comes with `minutesBefore` nil and its `trigger`, and goes back as it came.
+public struct CalAlarm: Codable, Sendable, Hashable, Identifiable {
+    public var minutesBefore: Int?
+    public var action: String?
+    public var trigger: String?
+    public var related: String?
+    public init(minutesBefore: Int?, action: String = "display") { self.minutesBefore = minutesBefore; self.action = action }
+    public var id: String { "\(minutesBefore.map(String.init) ?? trigger ?? "?")|\(action ?? "")" }
+    public var isEmail: Bool { action == "email" }
+
+    /// "15 minutes before", "1 hour before", "at the start", "1 day before", "set elsewhere".
+    public var words: String {
+        guard let m = minutesBefore else { return String(localized: "at a time set elsewhere") }
+        let how = isEmail ? String(localized: "by email") : String(localized: "notification")
+        return "\(Self.lead(m)) · \(how)"
+    }
+
+    public static func lead(_ m: Int) -> String {
+        if m == 0 { return String(localized: "at the start") }
+        let a = abs(m)
+        let span: String
+        if a % 10080 == 0 { span = a == 10080 ? String(localized: "1 week") : String(localized: "\(a / 10080) weeks") }
+        else if a % 1440 == 0 { span = a == 1440 ? String(localized: "1 day") : String(localized: "\(a / 1440) days") }
+        else if a % 60 == 0 { span = a == 60 ? String(localized: "1 hour") : String(localized: "\(a / 60) hours") }
+        else { span = a == 1 ? String(localized: "1 minute") : String(localized: "\(a) minutes") }
+        return m > 0 ? String(localized: "\(span) before") : String(localized: "\(span) after the start")
+    }
+
+    /// The choices of the editor's menu.
+    public static let choices = [0, 5, 10, 15, 30, 60, 120, 1440, 2880, 10080]
+}
+
+public struct CalPerson: Codable, Sendable, Hashable {
+    public var email: String?
+    public var name: String?
+    public init(email: String?, name: String? = nil) { self.email = email; self.name = name }
+    public var shown: String { (name?.isEmpty == false ? name : nil) ?? email ?? "" }
+}
+
+/// A guest: the address, the name, whether they must come (required) or may (optional), and their answer.
+public struct CalAttendee: Codable, Sendable, Hashable, Identifiable {
+    public var email: String
+    public var name: String?
+    /// required or optional.
+    public var role: String?
+    /// needs-action, accepted, declined, tentative.
+    public var rsvpStatus: String?
+    public var id: String { email.lowercased() }
+    public init(email: String, name: String? = nil, role: String = "required", rsvpStatus: String? = nil) {
+        self.email = email; self.name = name; self.role = role; self.rsvpStatus = rsvpStatus
+    }
+    public var isOptional: Bool { role == "optional" }
+    public var answerWords: String { CalAttendee.words(rsvpStatus) }
+
+    public static func words(_ status: String?) -> String {
+        switch status {
+        case "accepted": String(localized: "Going")
+        case "declined": String(localized: "Not going")
+        case "tentative": String(localized: "Maybe")
+        default: String(localized: "No answer yet")
+        }
+    }
+    public static func icon(_ status: String?) -> String {
+        switch status {
+        case "accepted": "checkmark.circle.fill"
+        case "declined": "xmark.circle.fill"
+        case "tentative": "questionmark.circle.fill"
+        default: "circle.dotted"
+        }
+    }
+}
+
+/// What a save mailed: `sent` (new guests), `updated`, `cancelled` -- each a number or a list -- and an error line.
+public struct InvitationsSent: Codable, Sendable, Hashable {
+    public var sent: JSONValue?
+    public var updated: JSONValue?
+    public var cancelled: JSONValue?
+    public var error: String?
+    public static func count(_ v: JSONValue?) -> Int {
+        switch v { case .number(let n): Int(n); case .array(let a): a.count; default: 0 }
+    }
+    public var sentCount: Int { Self.count(sent) }
+    public var updatedCount: Int { Self.count(updated) }
+    public var cancelledCount: Int { Self.count(cancelled) }
+    /// "Invitation mailed to 2 guests; 1 told of the change." -- nil when nothing was mailed.
+    public var words: String? {
+        var parts: [String] = []
+        if sentCount > 0 { parts.append(sentCount == 1 ? String(localized: "Invitation mailed to 1 guest") : String(localized: "Invitation mailed to \(sentCount) guests")) }
+        if updatedCount > 0 { parts.append(updatedCount == 1 ? String(localized: "1 guest told of the change") : String(localized: "\(updatedCount) guests told of the change")) }
+        if cancelledCount > 0 { parts.append(cancelledCount == 1 ? String(localized: "1 guest told it is off") : String(localized: "\(cancelledCount) guests told it is off")) }
+        if let e = error, !e.isEmpty { parts.append(String(localized: "the mail server said: \(e)")) }
+        return parts.isEmpty ? nil : parts.joined(separator: "; ") + "."
+    }
+}
+
+/// An invitation to the account from someone of the suite (`calendar-invitations`).
+public struct CalInvitation: Codable, Sendable, Hashable, Identifiable {
+    public var invitationId: Int64
+    /// new, accepted, tentative, declined, cancelled.
+    public var state: String?
+    public var rsvpStatus: String?
+    public var uid: String?
+    public var address: String?
+    public var organizer: CalPerson?
+    public var title: String?
+    public var location: String?
+    public var description: String?
+    public var start: String?
+    public var end: String?
+    @LooseBool public var allDay: Bool
+    @LooseBool public var recurring: Bool
+    public var attendees: [CalAttendee]?
+    public var calendar: String?
+    public var file: String?
+    public var receivedAt: String?
+    public var answeredAt: String?
+    public var organizerTold: LooseBool?
+    public var id: Int64 { invitationId }
+    public init(invitationId: Int64, title: String?, start: String?, state: String = "new") {
+        self.invitationId = invitationId; self.title = title; self.start = start; self.state = state
+        self.allDay = false; self.recurring = false
+    }
+
+    /// The event as sent, for the shared views (times, title).
+    public var asEvent: CalEvent {
+        var e = CalEvent(calendar: calendar ?? "", file: file ?? "", title: title, start: start ?? "", end: end, allDay: allDay, recurring: recurring, location: location)
+        e.description = description; e.organizer = organizer; e.attendees = attendees
+        return e
+    }
+    public var stateWords: String {
+        switch state {
+        case "accepted": String(localized: "You said yes")
+        case "tentative": String(localized: "You said maybe")
+        case "declined": String(localized: "You said no")
+        case "cancelled": String(localized: "Cancelled by the organizer")
+        default: String(localized: "Waiting for your answer")
+        }
+    }
+}
+
+public struct CalInvitationList: Codable, Sendable, Hashable {
+    public var items: [CalInvitation]
+    public var total: Int?
+    public var waiting: Int?
 }
 
 public struct CalendarSettings: Codable, Sendable, Hashable {
@@ -138,7 +296,50 @@ public struct CalEventInput: Codable, Sendable, Hashable {
     public var description: String?
     public var `repeat`: String?
     public var etag: String?
+    /// The reminders, all of them ([] removes them).
+    public var alarms: [CalAlarm]?
+    /// The guests, all of them: saving mails the invitation (or the update, or the cancellation).
+    public var attendees: [CalAttendee]?
+    /// false: mail nobody.
+    public var notify: Bool?
+    /// Move the event (the whole series) to another calendar.
+    public var toCalendar: String?
     public init() {}
+}
+
+/// Local reminders for the "display" alarms: the times to post a notification for the events coming up.
+public enum AlarmPlan {
+    public struct Fire: Sendable, Hashable {
+        public var id: String
+        public var at: Date
+        public var title: String
+        public var body: String
+    }
+
+    /// The display alarms of `events` that fire after `now` and before `now + horizon`, soonest first, `limit` at most
+    /// (iOS keeps 64 waiting notifications per app). The id names the event, the occurrence and the alarm, so the
+    /// same plan twice replaces rather than doubles.
+    public static func fires(_ events: [CalEvent], now: Date, horizon: TimeInterval = 14 * 86400, limit: Int = 48, account: String = "") -> [Fire] {
+        var out: [Fire] = []
+        for e in events {
+            guard let start = e.startDate else { continue }
+            for a in e.alarms ?? [] where !a.isEmail {
+                guard let m = a.minutesBefore else { continue }
+                let at = start.addingTimeInterval(TimeInterval(-m * 60))
+                guard at > now, at < now.addingTimeInterval(horizon) else { continue }
+                let when = m == 0 ? String(localized: "Now") : CalAlarm.lead(m).capitalizedFirst
+                out.append(Fire(id: "alarm|\(account)|\(e.calendar)/\(e.file)#\(e.recurrenceId ?? e.occurrenceKey ?? "")|\(m)",
+                                at: at, title: e.shownTitle,
+                                body: [when, e.location].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")))
+            }
+        }
+        var seen = Set<String>()
+        return out.sorted { $0.at < $1.at }.filter { seen.insert($0.id).inserted }.prefix(limit).map { $0 }
+    }
+}
+
+extension String {
+    var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
 }
 
 /// Reading and writing the API's times. A time with an offset is an instant (shown in the device's zone); a date
@@ -223,14 +424,45 @@ extension AbilityIndex {
     public var hasCalendar: Bool { hasAll("calendars", "calendar-events") }
     public var canEditCalendar: Bool { hasAll("calendar-add", "calendar-update", "calendar-delete") }
     public var hasCalendarSuggestions: Bool { hasAll("calendar-suggestions", "save-suggestion", "dismiss-suggestion") }
+    public var hasInvitations: Bool { hasAll("calendar-invitations", "calendar-invitation-answer") }
+    public var canChangeCalendars: Bool { hasAll("calendar-change", "calendar-remove") }
+    /// Guests and reminders on events (the event abilities take `attendees` and `alarms`).
+    public var hasGuests: Bool { self["calendar-add"]?.takes("attendees") ?? false }
 }
 
 extension SuiteAPI {
     public func calendars() async throws -> CalendarList { try await client.get("/api/v1/calendar/calendars") }
 
-    public func calendarCreate(name: String) async throws -> CalendarInfo {
-        struct Body: Encodable { let name: String }
-        return try await client.send("POST", "/api/v1/calendar/calendars", body: Body(name: name))
+    public func calendarCreate(name: String, color: String? = nil) async throws -> CalendarInfo {
+        struct Body: Encodable { let name: String; let color: String? }
+        return try await client.send("POST", "/api/v1/calendar/calendars", body: Body(name: name, color: color))
+    }
+
+    /// calendar-change: a new name or colour (the slug stays).
+    public func calendarChange(slug: String, name: String?, color: String?) async throws -> CalendarInfo {
+        struct Body: Encodable { let name: String?; let color: String? }
+        return try await client.send("PATCH", "/api/v1/calendar/calendars/\(Self.seg(slug))", body: Body(name: name, color: color))
+    }
+
+    /// calendar-remove: the calendar and its events, for good (never the only one: 409).
+    public func calendarRemove(slug: String) async throws {
+        let _: JSONValue = try await client.send("DELETE", "/api/v1/calendar/calendars/\(Self.seg(slug))", query: [URLQueryItem(name: "confirm", value: "true")])
+    }
+
+    public func calendarInvitations(all: Bool = false) async throws -> CalInvitationList {
+        try await client.get("/api/v1/calendar/invitations", query: all ? [URLQueryItem(name: "all", value: "true")] : [])
+    }
+
+    /// calendar-invitation-answer: accepted, tentative or declined.
+    public func calendarInvitationAnswer(id: Int64, answer: String, calendar: String? = nil) async throws -> CalInvitation {
+        struct Body: Encodable { let answer: String; let calendar: String? }
+        return try await client.send("POST", "/api/v1/calendar/invitations/\(id)/answer", body: Body(answer: answer, calendar: calendar))
+    }
+
+    /// calendar-invite-resend: to every guest, or to the ones named.
+    public func calendarInviteResend(calendar: String, file: String, to: [String]? = nil) async throws -> CalEvent {
+        struct Body: Encodable { let to: [String]? }
+        return try await client.send("POST", Self.eventPath(calendar, file) + "/invite", body: Body(to: to))
     }
 
     /// calendar-events: every occurrence touching the days from..to (both included; 400 days at most), one row each.

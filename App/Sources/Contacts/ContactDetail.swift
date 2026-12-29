@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 import HearthAPI
 import HearthCache
 
@@ -17,6 +18,10 @@ struct ContactDetail: View {
     @State private var error: String?
     @State private var compose: ComposeDraft?
     @State private var confirmDelete = false
+    @State private var photo: UIImage?
+    @State private var photoPick: PhotosPickerItem?
+    @State private var photoBusy = false
+    @State private var confirmRemovePhoto = false
 
     private var sync: ContactsSync { ContactsSync.shared }
 
@@ -63,14 +68,89 @@ struct ContactDetail: View {
                 .accessibilityIdentifier("confirmDeleteContact")
         } message: { Text("It stays in the trash for a while; Restore there brings it back.") }
         .sheet(item: $compose) { ComposeView(draft: $0) }
+        .confirmationDialog("Take the photo off this contact?", isPresented: $confirmRemovePhoto, titleVisibility: .visible) {
+            Button("Remove photo", role: .destructive) { Task { await removePhoto() } }.accessibilityIdentifier("confirmRemovePhoto")
+        }
+        .onChange(of: photoPick) { _, item in
+            guard let item else { return }
+            Task { await setPhoto(item); photoPick = nil }
+        }
         .task(id: "\(uid)-\(editing == nil)") { if editing == nil { await load() } }
+        .task(id: "photo-\(uid)-\(shown?.hasPhoto == true)") { await loadPhoto(has: shown?.hasPhoto == true) }
+    }
+
+    // MARK: the photo (hearthd 0.120.0)
+
+    private func canPhoto(_ c: Contact) -> Bool {
+        !c.uid.hasPrefix("local-") && (model.index.abilities.isEmpty || model.index.hasContactPhotos)
+    }
+
+    static func photoKey(_ uid: String) -> String { "contacts:photo:\(uid)" }
+
+    private func loadPhoto(has: Bool) async {
+        if photo == nil, let d = model.cache.get(Self.photoKey(uid), as: Data.self)?.value { photo = UIImage(data: d) }
+        guard has, let api = model.api, model.index.abilities.isEmpty || model.index.hasContactPhotos else { return }
+        do {
+            if let p = try await api.contactPhoto(uid: uid) {
+                if let img = UIImage(data: p.data) { photo = img; model.cache.put(Self.photoKey(uid), p.data) }
+            } else {
+                photo = nil; model.cache.remove(Self.photoKey(uid))
+            }
+        } catch {
+            // offline: the copy stays
+        }
+    }
+
+    /// The picked image as a JPEG of 800 points at most on its longer side (the suite takes 2 MB at most).
+    private func setPhoto(_ item: PhotosPickerItem) async {
+        guard let api = model.api, let data = try? await item.loadTransferable(type: Data.self), let img = UIImage(data: data) else { return }
+        photoBusy = true; defer { photoBusy = false }
+        let scale = min(1, 800 / max(img.size.width, img.size.height))
+        let size = CGSize(width: img.size.width * scale, height: img.size.height * scale)
+        let small = UIGraphicsImageRenderer(size: size).image { _ in img.draw(in: CGRect(origin: .zero, size: size)) }
+        guard let jpeg = small.jpegData(compressionQuality: 0.85) else { return }
+        do {
+            try await api.contactSetPhoto(uid: uid, data: jpeg, mimeType: "image/jpeg")
+            photo = small; model.cache.put(Self.photoKey(uid), jpeg); error = nil
+            await load()
+        } catch { self.error = shownMessage(error) }
+    }
+
+    private func removePhoto() async {
+        guard let api = model.api else { return }
+        photoBusy = true; defer { photoBusy = false }
+        do {
+            try await api.contactRemovePhoto(uid: uid)
+            photo = nil; model.cache.remove(Self.photoKey(uid)); error = nil
+            await load()
+        } catch { self.error = shownMessage(error) }
     }
 
     // MARK: parts
 
     private func header(_ c: Contact) -> some View {
         VStack(spacing: 8) {
-            Initials(name: c.displayName, size: 84)
+            Group {
+                if let photo {
+                    Image(uiImage: photo).resizable().scaledToFill().frame(width: 84, height: 84).clipShape(Circle())
+                        .accessibilityLabel("Photo").accessibilityIdentifier("contactPhoto")
+                } else {
+                    Initials(name: c.displayName, size: 84)
+                }
+            }
+            .overlay { if photoBusy { ProgressView() } }
+            if canPhoto(c) {
+                HStack(spacing: 16) {
+                    PhotosPicker(selection: $photoPick, matching: .images) {
+                        Text(photo == nil ? "Add photo" : "Change photo").font(.footnote)
+                    }
+                    .accessibilityIdentifier("setPhotoButton")
+                    if photo != nil {
+                        Button("Remove photo", role: .destructive) { confirmRemovePhoto = true }.font(.footnote)
+                            .accessibilityIdentifier("removePhotoButton")
+                    }
+                }
+            }
             Text(c.displayName).font(.title.bold()).multilineTextAlignment(.center).accessibilityIdentifier("contactName")
             let work = [c.title, c.org].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
             if !work.isEmpty { Text(work).foregroundStyle(Theme.secondaryText) }

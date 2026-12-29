@@ -115,7 +115,7 @@ struct FromPicker: View {
     private var otherNote: String {
         guard ReplyFrom.looksLikeAddress(typed) else { return String(localized: "Not a whole address yet.") }
         if let ids = identities, ReplyFrom.matches(typed, ids) { return String(localized: "One of your addresses.") }
-        return String(localized: "Not in your list: the suite decides when you send.")
+        return String(localized: "Not in your list: the suite may refuse it when you send.")
     }
 
     private func use(_ address: String) {

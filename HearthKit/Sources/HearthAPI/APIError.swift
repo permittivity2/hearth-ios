@@ -52,7 +52,7 @@ public struct APIError: LocalizedError, Sendable, Equatable {
 }
 
 /// Any JSON value, for the parts of an answer the app keeps without a model.
-public enum JSONValue: Codable, Sendable, Equatable {
+public enum JSONValue: Codable, Sendable, Hashable {
     case string(String), number(Double), bool(Bool), object([String: JSONValue]), array([JSONValue]), null
 
     public init(from decoder: Decoder) throws {

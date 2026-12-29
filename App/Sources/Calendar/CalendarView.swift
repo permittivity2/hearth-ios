@@ -11,6 +11,8 @@ struct CalendarRoot: View {
     @State private var cm = CalendarModel()
     @State private var editing: EventEditTarget?
     @State private var showSuggestions = false
+    @State private var showInvitations = false
+    @State private var showManage = false
     @State private var naming = false
     @State private var newName = ""
 
@@ -36,12 +38,14 @@ struct CalendarRoot: View {
         .tint(Theme.tint)
         .sheet(item: $editing, onDismiss: { cm.tick += 1 }) { EventEditor(target: $0, cm: cm) }
         .sheet(isPresented: $showSuggestions, onDismiss: { cm.tick += 1 }) { SuggestionsView() }
+        .sheet(isPresented: $showInvitations, onDismiss: { cm.tick += 1 }) { InvitationsView(cm: cm) }
+        .sheet(isPresented: $showManage) { CalendarsManageView(cm: cm) }
         .alert("New calendar", isPresented: $naming) {
             TextField("Name", text: $newName).accessibilityIdentifier("newCalendarName")
             Button("Make") { Task { await makeCalendar() } }
             Button("Cancel", role: .cancel) {}
         }
-        .task(id: "\(model.refreshTick)-\(model.active?.id ?? "")") { await cm.loadCalendars(model); await cm.load(model) }
+        .task(id: "\(model.refreshTick)-\(model.active?.id ?? "")") { await cm.loadCalendars(model); await cm.load(model); await loadWaiting() }
         .task(id: "\(cm.mode.rawValue)-\(cm.selected.timeIntervalSince1970)-\(cm.tick)") { await cm.load(model) }
     }
 
@@ -64,6 +68,16 @@ struct CalendarRoot: View {
                 }
                 if model.index.hasCalendarSuggestions {
                     Button { showSuggestions = true } label: { Label("Suggestions from mail", systemImage: "sparkles") }
+                }
+                if model.index.abilities.isEmpty || model.index.hasInvitations {
+                    Button { showInvitations = true } label: {
+                        Label(cm.invitationsWaiting > 0 ? "Invitations (\(cm.invitationsWaiting))" : "Invitations", systemImage: "envelope.open")
+                    }
+                    .accessibilityIdentifier("invitationsButton")
+                }
+                if (model.index.abilities.isEmpty || model.index.canChangeCalendars) && !cm.calendars.isEmpty {
+                    Button { showManage = true } label: { Label("Edit calendars", systemImage: "slider.horizontal.3") }
+                        .accessibilityIdentifier("editCalendarsButton")
                 }
             } label: { Image(systemName: "calendar.badge.checkmark") }
             .accessibilityLabel("Calendars")
@@ -91,6 +105,19 @@ struct CalendarRoot: View {
                 Text(cm.title).font(.headline).accessibilityIdentifier("calendarTitle")
                 Spacer()
                 Button { cm.step(1) } label: { Image(systemName: "chevron.right") }.accessibilityLabel("Next").accessibilityIdentifier("calendarNext")
+            }
+            if cm.invitationsWaiting > 0 {
+                Button { showInvitations = true } label: {
+                    Label(cm.invitationsWaiting == 1 ? "1 invitation waits for your answer" : "\(cm.invitationsWaiting) invitations wait for your answer", systemImage: "envelope.badge")
+                        .font(.footnote)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("invitationsBanner")
+            }
+            if let n = cm.notice {
+                Text(n).font(.footnote).foregroundStyle(Theme.secondaryText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("calendarNotice")
             }
             if cm.updated != nil || cm.error != nil {
                 VStack(alignment: .leading, spacing: 2) {
@@ -126,6 +153,13 @@ struct CalendarRoot: View {
                 .accessibilityIdentifier("makeCalendarButton")
             Spacer()
         }
+    }
+
+    /// How many invitations wait (the banner and the menu's count).
+    private func loadWaiting() async {
+        guard model.index.hasInvitations, let api = model.api, let l = try? await api.calendarInvitations() else { return }
+        cm.invitationsWaiting = l.waiting ?? l.items.filter { $0.state == "new" }.count
+        model.cache.put(InvitationsView.cacheKey, l.items)
     }
 
     private func makeCalendar() async {

@@ -21,10 +21,11 @@ struct ComposeDraft: Identifiable, Hashable {
     /// Where the original went (a reply or a forward), for the From it defaults to.
     var original: Recipients?
 
-    struct Recipients: Hashable { var originalTo, to, cc, deliveredTo: String? }
+    /// `replyFrom`: the suite's own answer (mail-read's `reply_from`, hearthd 0.120.0), the default when present.
+    struct Recipients: Hashable { var originalTo, to, cc, deliveredTo: String?; var replyFrom: String? = nil }
 
     static func recipients(of m: MailMessage) -> Recipients {
-        Recipients(originalTo: m.originalTo, to: m.to, cc: m.cc, deliveredTo: m.deliveredTo)
+        Recipients(originalTo: m.originalTo, to: m.to, cc: m.cc, deliveredTo: m.deliveredTo, replyFrom: m.replyFrom)
     }
 
     static func reply(to m: MailMessage) -> ComposeDraft {
@@ -53,11 +54,14 @@ struct ComposeDraft: Identifiable, Hashable {
                             original: recipients(of: m))
     }
 
-    /// The From it defaults to: for a reply or a forward the address the original was sent to when it is the
-    /// account's, else (and for a new message) the account's own address. A From the person chose stays.
+    /// The From it defaults to: for a reply or a forward the suite's `reply_from` when it gave one, else the address
+    /// the original was sent to when it is the account's, else (and for a new message) the account's own address. A
+    /// From the person chose stays.
     mutating func settleFrom(_ ids: MailIdentities?, account: String?) {
         guard !fromChosen else { return }
-        if let o = original {
+        if let r = original?.replyFrom?.trimmingCharacters(in: .whitespaces), !r.isEmpty {
+            from = r
+        } else if let o = original {
             from = ReplyFrom.pick(originalTo: o.originalTo, to: o.to, cc: o.cc, deliveredTo: o.deliveredTo, identities: ids, fallback: account)
         } else {
             from = ids?.default ?? account
@@ -210,8 +214,10 @@ struct ComposeView: View {
     }
 
     private var request: SendMailRequest {
+        // `from_chosen`: true when the person picked the From (sent as it is), false when the app only defaulted it
         SendMailRequest(to: Addresses.split(draft.to), cc: Addresses.split(draft.cc), bcc: Addresses.split(draft.bcc),
-                        subject: draft.subject, text: draft.body, from: draft.from, inReplyTo: draft.inReplyTo)
+                        subject: draft.subject, text: draft.body, from: draft.from, inReplyTo: draft.inReplyTo,
+                        fromChosen: draft.from == nil ? nil : draft.fromChosen)
     }
 
     /// Into the outbox, then out at once when the network allows; offline it waits and goes when the network is back.

@@ -371,4 +371,51 @@ extension SuiteAPI {
     public func contactStar(uid: String, on: Bool) async throws -> ContactStarResult {
         try await client.send(on ? "POST" : "DELETE", "/api/v1/contacts/\(Self.seg(uid))/star")
     }
+
+    // MARK: the photo and the trash for good (hearthd 0.120.0)
+
+    /// contacts-photo: the image's bytes and type; nil when the card has none (404).
+    public func contactPhoto(uid: String) async throws -> (data: Data, type: String?)? {
+        var r = client.request("GET", "/api/v1/contacts/\(Self.seg(uid))/photo")
+        r.setValue("image/*", forHTTPHeaderField: "Accept")
+        do {
+            let (data, response) = try await client.perform(r)
+            return (data, response.value(forHTTPHeaderField: "Content-Type"))
+        } catch let e as APIError where e.status == 404 { return nil }
+    }
+
+    /// contacts-set-photo: the image as the body with its type (2 MB at most; JPEG, PNG, GIF or WebP).
+    public func contactSetPhoto(uid: String, data: Data, mimeType: String) async throws {
+        var r = client.request("PUT", "/api/v1/contacts/\(Self.seg(uid))/photo")
+        r.setValue(mimeType, forHTTPHeaderField: "Content-Type")
+        r.httpBody = data
+        _ = try await client.perform(r)
+    }
+
+    public func contactRemovePhoto(uid: String) async throws {
+        let _: JSONValue = try await client.send("DELETE", "/api/v1/contacts/\(Self.seg(uid))/photo")
+    }
+
+    /// contacts-empty-trash: every card of the trash deleted from the server.
+    public func contactsEmptyTrash() async throws -> ContactsEmptied {
+        struct Body: Encodable { let confirm: Bool }
+        return try await client.send("POST", "/api/v1/contacts/trash/empty", body: Body(confirm: true))
+    }
+
+    /// contacts-destroy: one card of the trash, for good.
+    public func contactDestroy(uid: String) async throws {
+        let _: JSONValue = try await client.send("DELETE", "/api/v1/contacts/trash/\(Self.seg(uid))", query: [URLQueryItem(name: "confirm", value: "true")])
+    }
+}
+
+public struct ContactsEmptied: Codable, Sendable, Hashable {
+    public var deleted: JSONValue?
+    public var failed: JSONValue?
+    public var deletedCount: Int { InvitationsSent.count(deleted) }
+    public var failedCount: Int { InvitationsSent.count(failed) }
+}
+
+extension AbilityIndex {
+    public var hasContactPhotos: Bool { hasAll("contacts-photo", "contacts-set-photo", "contacts-remove-photo") }
+    public var canEmptyContactsTrash: Bool { hasAll("contacts-empty-trash", "contacts-destroy") }
 }

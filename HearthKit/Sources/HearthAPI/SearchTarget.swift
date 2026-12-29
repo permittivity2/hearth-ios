@@ -19,7 +19,16 @@ extension SearchHit {
     /// What the hit opens. The search app's links are the apps' own addresses: a note `notes.<bd>/n/<id>`, a drive
     /// item `drive.<bd>/d/<id>` or `/f/<id>` (by id, never by name), a message by its folder and UID.
     public var target: SearchTarget {
-        if kind == "mail" || folder != nil, let t = mailTarget { return .mail(mailbox: t.mailbox, uid: t.uid) }
+        if kind == "mail" || folder != nil || mailbox != nil, let t = mailTarget { return .mail(mailbox: t.mailbox, uid: t.uid) }
+        // the handles the suite gives each hit (hearthd 0.120.0): no link read
+        switch kind {
+        case "note": if let h = handle, let id = Int64(h) { return .note(id: id) }
+        case "file": if let h = handle, let id = Int64(h) { return .file(id: id) }
+        case "folder": if let h = handle, let id = Int64(h) { return .folder(id: id) }
+        case "contact": if let u = uidText ?? handle, !u.isEmpty { return .contact(uid: u) }
+        case "event": if let c = calendarId, !c.isEmpty, let f = file, !f.isEmpty { return .event(calendar: c, file: f) }
+        default: break
+        }
         let url = self.url.flatMap(URL.init(string:))
         let parts = url?.path.split(separator: "/").map(String.init) ?? []
         if parts.count == 2, let id = Int64(parts[1]) {

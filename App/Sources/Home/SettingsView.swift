@@ -29,6 +29,25 @@ struct SettingsView: View {
                 }
                 .hearthRow()
                 Section {
+                    if model.index.abilities.isEmpty || model.index.hasBlocks {
+                        NavigationLink { BlockedAddressesView() } label: { Label("Blocked addresses", systemImage: "hand.raised") }
+                            .accessibilityIdentifier("settingsBlocked")
+                    }
+                    if model.index.abilities.isEmpty || model.index.hasIdentityRows {
+                        NavigationLink { IdentitiesView() } label: { Label("Identities", systemImage: "person.text.rectangle") }
+                            .accessibilityIdentifier("settingsIdentities")
+                    }
+                    if model.index.abilities.isEmpty || model.index.hasAIConsents {
+                        NavigationLink { AIApprovalsView() } label: { Label("AI approvals", systemImage: "sparkles") }
+                            .accessibilityIdentifier("settingsAI")
+                    }
+                } header: { Text("Mail and AI") } footer: {
+                    Text("Blocked addresses refuse mail; identities are the From lines you write from; AI approvals say what may be sent to the suite's AI.")
+                }
+                .hearthRow()
+                Section {
+                    NavigationLink { TabOrderView() } label: { Label("Tab order", systemImage: "rectangle.3.group") }
+                        .accessibilityIdentifier("settingsTabOrder")
                     Picker("Appearance", selection: Binding(get: { model.appearance }, set: { model.appearance = $0 })) {
                         ForEach(Appearance.allCases) { Text($0.label).tag($0) }
                     }

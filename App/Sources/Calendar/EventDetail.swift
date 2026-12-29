@@ -16,6 +16,7 @@ struct EventDetail: View {
     @State private var askEdit = false
     @State private var askDelete = false
     @State private var confirmDelete = false
+    @State private var resent: String?
 
     var body: some View {
         ScrollView {
@@ -36,10 +37,39 @@ struct EventDetail: View {
                             Button { openMaps(l) } label: { line("mappin.and.ellipse", l, id: "eventLocation", tint: true) }.buttonStyle(.plain)
                         }
                         if let d = e.description, !d.isEmpty { line("text.alignleft", d, id: "eventNotes") }
+                        if let o = e.organizer, let em = o.email, !em.isEmpty, !e.isOrganizer || !(e.attendees ?? []).isEmpty {
+                            line("person.crop.circle", String(localized: "Organizer: \(o.shown)") + (e.isOrganizer ? " " + String(localized: "(you)") : ""), id: "eventOrganizer")
+                        }
+                        ForEach(e.alarms ?? []) { a in line(a.isEmail ? "envelope" : "bell", a.words, id: "eventReminder") }
                     }
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    if let guests = e.attendees, !guests.isEmpty {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Guests").font(.headline)
+                            ForEach(guests) { g in
+                                HStack(alignment: .top, spacing: 12) {
+                                    Image(systemName: CalAttendee.icon(g.rsvpStatus)).foregroundStyle(Theme.tint).frame(width: 22)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(g.name?.isEmpty == false ? g.name! : g.email)
+                                        Text([g.name?.isEmpty == false ? g.email : nil, g.answerWords, g.isOptional ? String(localized: "optional") : nil].compactMap { $0 }.joined(separator: " · "))
+                                            .font(.caption).foregroundStyle(Theme.secondaryText)
+                                    }
+                                }
+                                .accessibilityElement(children: .combine)
+                                .accessibilityIdentifier("eventGuest-\(g.email.lowercased())")
+                            }
+                            if e.isOrganizer && (model.index.abilities.isEmpty || model.index.has("calendar-invite-resend")) {
+                                Button { Task { await resend(e) } } label: { Label("Send the invitation again", systemImage: "paperplane") }
+                                    .accessibilityIdentifier("resendInvitation")
+                            }
+                            if let resent { Text(resent).font(.footnote).foregroundStyle(Theme.secondaryText).accessibilityIdentifier("resendResult") }
+                        }
+                        .padding(16)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    }
                     if let z = cm.suiteZone, z.identifier != TimeZone.current.identifier {
                         Text("Times are shown in this device's zone (\(TimeZone.current.identifier)); the suite keeps its calendar in \(z.identifier).")
                             .font(.footnote).foregroundStyle(Theme.secondaryText)
@@ -119,6 +149,15 @@ struct EventDetail: View {
         }
     }
 
+    private func resend(_ e: CalEvent) async {
+        guard let api = model.api else { return }
+        do {
+            let r = try await api.calendarInviteResend(calendar: e.calendar, file: e.file)
+            resent = r.invitations?.words ?? String(localized: "Sent again.")
+            error = nil
+        } catch { self.error = shownMessage(error) }
+    }
+
     private func delete(series: Bool) async {
         guard let api = model.api, let e = event else { return }
         do {
@@ -139,8 +178,10 @@ struct EventDetail: View {
             event = cm.rows.values.lazy.flatMap { $0 }.first { $0.calendar == ref.calendar && $0.file == ref.file && $0.recurrenceId == ref.recurrenceId }
         }
         guard let api = model.api else { return }
+        // moved to another calendar from the editor: read it where it went
+        let place = (cm.moved?.file == ref.file) ? cm.moved! : ref
         do {
-            var e = try await api.calendarEvent(calendar: ref.calendar, file: ref.file, recurrenceId: ref.recurrenceId)
+            var e = try await api.calendarEvent(calendar: place.calendar, file: place.file, recurrenceId: ref.recurrenceId)
             // the series' read carries no occurrence: keep the row's start (this occurrence's day), its repeat from the read
             if ref.recurrenceId == nil, let row = event, row.recurring, row.start != e.start, e.recurrenceId == nil {
                 e.start = row.start; e.end = row.end
@@ -159,6 +200,9 @@ struct EventEditTarget: Identifiable {
     var event: CalEvent?
     var scope: Scope
     var day: Date?
+    /// A new event filled in (from a message: its subject and text).
+    var title: String?
+    var notes: String?
     init(newOn day: Date) { self.day = day; scope = .new }
     init(event: CalEvent, scope: Scope) { self.event = event; self.scope = scope }
 }
@@ -184,6 +228,13 @@ struct EventEditor: View {
     @State private var started = false
     @State private var ready = false
     @State private var original: (title: String, allDay: Bool, start: Date, end: Date, repeatRule: String, location: String, notes: String)?
+    @State private var guests: [CalAttendee] = []
+    @State private var originalGuests: [CalAttendee] = []
+    @State private var newGuest = ""
+    @State private var alarms: [CalAlarm] = []
+    @State private var originalAlarms: [CalAlarm] = []
+    @State private var originalCalendar = ""
+    @State private var askReminder: String?
 
     var body: some View {
         NavigationStack {
@@ -191,12 +242,14 @@ struct EventEditor: View {
                 Section {
                     TextField("Title", text: $title).accessibilityIdentifier("eventTitleField")
                     TextField("Location", text: $location).accessibilityIdentifier("eventLocationField")
-                    if target.scope == .new && cm.calendars.count > 1 {
+                    if target.scope != .occurrence && cm.calendars.count > 1 && (target.scope == .new || model.index.abilities.isEmpty || model.index.hasGuests) {
                         Picker("Calendar", selection: $calendar) {
                             ForEach(cm.calendars) { c in Text(c.title).tag(c.slug) }
                         }
                         .accessibilityIdentifier("eventCalendarPicker")
                     }
+                } footer: {
+                    if target.scope == .series && calendar != originalCalendar { Text("The whole series moves to \(cm.calendars.first { $0.slug == calendar }?.title ?? calendar).") }
                 }
                 .hearthRow()
                 Section {
@@ -227,11 +280,13 @@ struct EventEditor: View {
                     else if target.scope == .series { Text("Every occurrence of the series changes. A new start or repeat makes the series whole again: occurrences changed or deleted one by one go back to the rule.") }
                 }
                 .hearthRow()
+                if showsGuests && target.scope != .occurrence { guestsSection }
+                if showsGuests { remindersSection }
                 Section("Notes") {
                     TextField("Notes", text: $notes, axis: .vertical).lineLimit(3...10).accessibilityIdentifier("eventNotesField")
                 }
                 .hearthRow()
-                if let error { Section { ErrorLine(message: error) }.listRowBackground(Color.clear) }
+                if let error { Section { ErrorLine(message: error).accessibilityIdentifier("eventError") }.listRowBackground(Color.clear) }
             }
             .scrollContentBackground(.hidden)
             .background(Theme.background)
@@ -247,6 +302,90 @@ struct EventEditor: View {
             }
             .onAppear(perform: begin)
         }
+    }
+
+    /// Guests and reminders where the suite takes them (hearthd 0.120.0).
+    private var showsGuests: Bool { model.index.abilities.isEmpty || model.index.hasGuests }
+
+    private var guestsSection: some View {
+        Section {
+            ForEach(guests) { g in
+                HStack {
+                    Image(systemName: CalAttendee.icon(g.rsvpStatus)).foregroundStyle(Theme.tint)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(g.name?.isEmpty == false ? "\(g.name!) <\(g.email)>" : g.email).lineLimit(1).truncationMode(.middle)
+                        Text(g.answerWords).font(.caption).foregroundStyle(Theme.secondaryText)
+                    }
+                    Spacer()
+                    Menu {
+                        Button { setRole(g, "required") } label: { if g.isOptional { Text("Required") } else { Label("Required", systemImage: "checkmark") } }
+                        Button { setRole(g, "optional") } label: { if g.isOptional { Label("Optional", systemImage: "checkmark") } else { Text("Optional") } }
+                        Button(role: .destructive) { guests.removeAll { $0.id == g.id } } label: { Label("Remove", systemImage: "trash") }
+                    } label: {
+                        Text(g.isOptional ? "Optional" : "Required").font(.caption)
+                    }
+                    .accessibilityIdentifier("guestRole-\(g.email.lowercased())")
+                }
+                .accessibilityIdentifier("guest-\(g.email.lowercased())")
+            }
+            .onDelete { guests.remove(atOffsets: $0) }
+            HStack {
+                TextField("Add a guest: any email address", text: $newGuest)
+                    .keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .onSubmit(addGuest)
+                    .accessibilityIdentifier("guestField")
+                Button("Add", action: addGuest)
+                    .disabled(!ReplyFrom.looksLikeAddress(newGuest.trimmingCharacters(in: .whitespaces)))
+                    .accessibilityIdentifier("addGuestButton")
+            }
+        } header: { Text("Guests") } footer: {
+            Text(guests.isEmpty ? "Saving with guests mails each one the invitation from your address; they answer from any mail program." : "Saving mails the invitation to new guests and the change to the others; a guest taken off is told it is off.")
+        }
+        .hearthRow()
+    }
+
+    private var remindersSection: some View {
+        Section {
+            ForEach(alarms) { a in
+                Label(a.words, systemImage: a.isEmail ? "envelope" : "bell")
+                    .accessibilityIdentifier("reminder-\(a.minutesBefore.map(String.init) ?? "x")-\(a.action ?? "")")
+            }
+            .onDelete { alarms.remove(atOffsets: $0) }
+            Button { askReminder = "display" } label: { Label("Add a notification", systemImage: "bell.badge") }
+                .accessibilityIdentifier("addReminderMenu")
+                .confirmationDialog("Notification", isPresented: reminderAsked("display"), titleVisibility: .visible) {
+                    ForEach(CalAlarm.choices, id: \.self) { m in Button(CalAlarm.lead(m)) { addAlarm(m, "display") } }
+                }
+            Button { askReminder = "email" } label: { Label("Add an email reminder", systemImage: "envelope.badge") }
+                .accessibilityIdentifier("addEmailReminder")
+                .confirmationDialog("Email reminder", isPresented: reminderAsked("email"), titleVisibility: .visible) {
+                    ForEach(CalAlarm.choices, id: \.self) { m in Button(CalAlarm.lead(m)) { addAlarm(m, "email") } }
+                }
+        } header: { Text("Reminders") } footer: {
+            Text("A notification reminder shows on the devices that keep this calendar (here too); an email one is mailed by the suite.")
+        }
+        .hearthRow()
+    }
+
+    private func reminderAsked(_ kind: String) -> Binding<Bool> {
+        Binding(get: { askReminder == kind }, set: { if !$0 && askReminder == kind { askReminder = nil } })
+    }
+
+    private func setRole(_ g: CalAttendee, _ role: String) {
+        if let i = guests.firstIndex(where: { $0.id == g.id }) { guests[i].role = role }
+    }
+
+    private func addGuest() {
+        let a = newGuest.trimmingCharacters(in: .whitespaces)
+        guard ReplyFrom.looksLikeAddress(a) else { return }
+        if !guests.contains(where: { $0.email.lowercased() == a.lowercased() }) { guests.append(CalAttendee(email: a)) }
+        newGuest = ""
+    }
+
+    private func addAlarm(_ minutes: Int, _ action: String) {
+        let a = CalAlarm(minutesBefore: minutes, action: action)
+        if !alarms.contains(a) { alarms.append(a) }
+        if action == "display" { Task { _ = await Notifier.requestPermission() } }
     }
 
     private var navTitle: LocalizedStringKey {
@@ -275,6 +414,9 @@ struct EventEditor: View {
             location = e.location ?? ""
             notes = e.description ?? ""
             original = (title, allDay, start, end, repeatRule, location, notes)
+            guests = e.attendees ?? []; originalGuests = guests
+            alarms = e.alarms ?? []; originalAlarms = alarms
+            originalCalendar = e.calendar
         } else {
             calendar = cm.calendars.first { !cm.hidden.contains($0.slug) }?.slug ?? cm.calendars.first?.slug ?? ""
             let day = target.day ?? c.startOfDay(for: Date())
@@ -282,6 +424,8 @@ struct EventEditor: View {
             let hour = c.isDateInToday(day) ? min(c.component(.hour, from: Date()) + 1, 23) : 9
             start = c.date(bySettingHour: hour, minute: 0, second: 0, of: day) ?? day
             end = start.addingTimeInterval(3600)
+            title = target.title ?? ""
+            notes = target.notes ?? ""
         }
         // the onChange of the filling in comes after this pass
         DispatchQueue.main.async { ready = true }
@@ -311,7 +455,10 @@ struct EventEditor: View {
                 input.start = s; input.end = e; input.allDay = allDay
                 input.location = location; input.description = notes
                 input.repeat = repeatRule
-                _ = try await api.calendarAdd(input)
+                if !guests.isEmpty { input.attendees = guests }
+                if !alarms.isEmpty { input.alarms = alarms }
+                let saved = try await api.calendarAdd(input)
+                cm.notice = saved.invitations?.words
             case .single, .series, .occurrence:
                 guard let ev = target.event, let o = original else { return }
                 if title != o.title { input.title = title.trimmingCharacters(in: .whitespaces) }
@@ -319,11 +466,17 @@ struct EventEditor: View {
                 if notes != o.notes { input.description = notes }
                 if allDay != o.allDay || start != o.start || end != o.end { input.start = s; input.end = e; input.allDay = allDay }
                 if target.scope != .occurrence && repeatRule != o.repeatRule { input.repeat = repeatRule }
+                if target.scope != .occurrence && guests != originalGuests { input.attendees = guests }
+                if alarms != originalAlarms { input.alarms = alarms }
+                if target.scope != .occurrence && !calendar.isEmpty && calendar != originalCalendar { input.toCalendar = calendar }
                 guard input != CalEventInput() else { dismiss(); return }
                 input.etag = ev.etag
-                _ = try await api.calendarUpdate(calendar: ev.calendar, file: ev.file, recurrenceId: target.scope == .occurrence ? ev.recurrenceId : nil, input)
+                let saved = try await api.calendarUpdate(calendar: ev.calendar, file: ev.file, recurrenceId: target.scope == .occurrence ? ev.recurrenceId : nil, input)
+                cm.notice = saved.invitations?.words
+                if let moved = input.toCalendar { cm.moved = EventRef(calendar: saved.calendar.isEmpty ? moved : saved.calendar, file: saved.file.isEmpty ? ev.file : saved.file) }
             }
             cm.tick += 1
+            Task { await model.scheduleAlarms() }
             dismiss()
         } catch { self.error = shownMessage(error) }
     }

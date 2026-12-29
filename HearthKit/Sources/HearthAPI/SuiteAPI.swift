@@ -60,6 +60,7 @@ public struct SuiteAPI: Sendable {
         form.add("text", request.text)
         if let from = request.from { form.add("from", from) }
         if let r = request.inReplyTo { form.add("in_reply_to", r) }
+        if let c = request.fromChosen { form.add("from_chosen", c ? "true" : "false") }
         driveIds.forEach { form.add("drive_id", String($0)) }
         for f in files { form.addFile("file", fileName: f.name, mimeType: f.mimeType, url: f.url) }
         return try await client.sendMultipart("/api/v1/mail/send", form: form)
@@ -109,10 +110,15 @@ public struct SuiteAPI: Sendable {
     }
 
     // MARK: search
-    public func search(_ q: String, in sources: [String]? = nil) async throws -> SearchAnswer {
+    /// search; `ai` is Ask (the AI answers from what the search finds; 409 with the notice before the agreement).
+    public func search(_ q: String, in sources: [String]? = nil, ai: Bool = false) async throws -> SearchAnswer {
         var query = [URLQueryItem(name: "q", value: q)]
         if let sources { query.append(URLQueryItem(name: "in", value: sources.joined(separator: ","))) }
-        return try await client.get("/api/v1/search", query: query)
+        if ai { query.append(URLQueryItem(name: "ai", value: "1")) }
+        var r = client.request("GET", "/api/v1/search", query: query)
+        if ai { r.timeoutInterval = 120 }
+        let (data, _) = try await client.perform(r)
+        return try client.decode(SearchAnswer.self, data)
     }
 
     // MARK: drive (by id; the top folder has none)
