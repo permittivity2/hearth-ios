@@ -7,6 +7,10 @@ public enum SearchTarget: Sendable, Equatable {
     case note(id: Int64)
     case file(id: Int64)
     case folder(id: Int64)
+    /// A card of the address book (`contacts.<bd>/c/<uid>`).
+    case contact(uid: String)
+    /// An event, by its calendar and file (the CalDAV path the calendar hit links to ends in them).
+    case event(calendar: String, file: String)
     case web(URL)
     case none
 }
@@ -26,6 +30,8 @@ extension SearchHit {
             default: break
             }
         }
+        if kind == "contact", parts.count == 2, parts[0] == "c", !parts[1].isEmpty { return .contact(uid: parts[1]) }
+        if kind == "event", parts.count >= 2, let file = parts.last, file.hasSuffix(".ics") { return .event(calendar: parts[parts.count - 2], file: file) }
         if let url, url.scheme == "https" || url.scheme == "http" { return .web(url) }
         return .none
     }

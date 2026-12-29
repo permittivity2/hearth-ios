@@ -6,8 +6,8 @@ and bold for unread, read, reply, forward, move, archive, flag, trash, select se
 or delete, swipe right to archive after "Archive?", search across folders, drafts, attachments in and out, an outbox
 that sends when the network is back), your drive (folders by id, open in Quick Look, save to the Files app, upload
 from Photos or Files -- big files in parts -- new folder, rename, trash, a share link or the file itself through
-iOS's share sheet), your notes (search, read as Markdown, edit, new, share the text) and a Search tab over everything
-the suite searches (mail, notes, files, calendar, contacts); each list
+iOS's share sheet), your notes (search, read as Markdown, edit, new, share the text), your contacts and calendar
+(0.6.0) and a Search tab over everything the suite searches (mail, notes, files, calendar, contacts); each list
 kept on the device so it opens at once; a best-effort check for new mail with a local notification; a Face ID /
 passcode lock; the suite's invite box (0.4.0); a Chat tab kept for chat ("Coming end of Q1 2027 or before"). Native Swift 6 and SwiftUI, iOS 17 or newer, in the
 suite's skin -- light, dark, or as the system is (Settings, Appearance; System by default). Apache-2.0.
@@ -65,6 +65,32 @@ App Store build, no IPA.
   and a refusal shows at the top of the editor in the suite's own sentence. The choice belongs to that message only;
   a saved draft keeps its From (`mail-draft-save` `from`), the outbox keeps it while offline. An older suite without
   the ability: the account's address and its own domain.
+- **Contacts** (0.6.0, the suite's `contacts-*` abilities, hearthd 0.97.0 and later): the whole address book from the
+  device's copy at once, then the suite's answer; a search box that filters as one types (names, company, emails,
+  labels, notes; phone numbers by their digits), Favorites first, a section per letter with an index down the side, a
+  filter by label, the trash with Restore. A card shows every phone (a tap calls), email (a tap opens a new message to
+  it), address (a tap opens Maps), the birthday, links, labels and notes; Favorite, Edit, Delete (to the trash). An
+  edit sends only the fields that changed, with the card's etag: a change made on a phone meanwhile is refused in the
+  suite's words, nothing overwritten. **Every change goes through a queue on the device** (`HearthCache/ContactsQueue`):
+  sent at once when the suite answers, kept when offline (shown at once, "1 change waits to be sent") and sent with the
+  mail outbox on the network's return, the foreground and the start; a new card made offline carries a device uid
+  until the suite names it; a refusal stays with Send again / Discard. The suite's photos are not fetched (the API
+  gives a photo's type and size only): initials stand in.
+- **Calendar** (0.6.0, `calendars`, `calendar-events`, `calendar-event|add|update|delete`): Month, Week, Day and Agenda
+  (60 days), Today, back and forward (or a swipe), each calendar on or off on this device, a new calendar for an
+  account without one, the AI's suggestions from mail where the suite has them (Save / Dismiss). Times show in the
+  device's zone (the API's times carry the suite zone's offset; a new event goes out with the device's offset; an
+  event's page says when the two zones differ); a whole-day event's end is exclusive in the API and shown as its last
+  day. An event's page has Edit and Delete; for a repeating one both ask **This event only** (the API's
+  `recurrence_id`: an override or an EXDATE in the series' file) or **All events in the series**. Only changed fields
+  are sent, with the etag. On an iPad the month's days carry their events' titles; on an iPhone dots, with the chosen
+  day's events under the month. Writes need the network (no offline queue for events); the copy of every range looked
+  at opens offline. **No reminders**: the API carries no alarms of an event, so the app raises none.
+- **Tabs with Calendar and Contacts**: an iPhone's bar is unchanged (Mail, Drive, Notes, Search, More) and More lists
+  Calendar, Contacts, Chat and Settings; an iPad's top bar holds Mail, Drive, Notes, More and Settings with Search at
+  its end -- More there shows Calendar, Contacts and Chat under a switch of its own, each screen whole beneath it
+  (eight names in a row put Settings behind an arrow; tabs kept out of the bar came back into it once visited). Both appear only where the suite's index lists them. Search opens a contact or
+  an event hit in the app.
 - **The connect link** `https://account.<bd>/app/connect?u=<email>` and `hearth://connect?bd=<bd>&u=<email>` fill
   the suite and the address; the address goes to the login as `login_hint`. The QR scanner (VisionKit) reads the
   same link. Typing the base domain works too. See `docs/connect-link.md`.

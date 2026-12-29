@@ -3,8 +3,8 @@ import QuickLook
 import HearthAPI
 
 /// The suite's one search box (`search`): mail, notes, files, calendar and contacts -- whatever the suite runs --
-/// asked live, one section per source. A message, a note or a drive item opens in the app; an event or a contact
-/// opens its own page in the browser.
+/// asked live, one section per source. A message, a note, a drive item, a contact or an event opens in the app (an
+/// event or a contact in the browser where the suite lists no calendar or contacts abilities).
 struct SearchView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
@@ -18,11 +18,16 @@ struct SearchView: View {
     @State private var editingNote: NoteEdit?
     @State private var preview: URL?
     @State private var busy: String?
+    @State private var editingContact: ContactEditTarget?
+    @State private var editingEvent: EventEditTarget?
+    @State private var searchCalendar = CalendarModel()
 
     enum Destination: Hashable {
         case mail(String, Int64)
         case note(Int64)
         case folder(Int64, String)
+        case contact(String)
+        case event(EventRef)
     }
 
     var body: some View {
@@ -90,6 +95,10 @@ struct SearchView: View {
                     NoteDetail(id: id, editing: $editingNote)
                 case .folder(let id, let name):
                     DriveFolder(folderId: id, title: name)
+                case .contact(let uid):
+                    ContactDetail(uid: uid, editing: $editingContact, gone: nil)
+                case .event(let ref):
+                    EventDetail(ref: ref, cm: searchCalendar, editing: $editingEvent)
                 }
             }
         }
@@ -97,6 +106,8 @@ struct SearchView: View {
         .sheet(item: $compose) { ComposeView(draft: $0) }
         .sheet(item: $editingNote) { NoteEditor(edit: $0) }
         .quickLookPreview($preview)
+        .sheet(item: $editingContact) { ContactEditor(original: $0.original) { _ in } }
+        .sheet(item: $editingEvent, onDismiss: { searchCalendar.tick += 1 }) { EventEditor(target: $0, cm: searchCalendar) }
     }
 
     private func sourceNames(_ a: SearchAnswer) -> [String] {
@@ -132,6 +143,13 @@ struct SearchView: View {
         case .note(let id): path.append(Destination.note(id))
         case .folder(let id): path.append(Destination.folder(id, hit.title ?? ""))
         case .file(let id): Task { await openFile(id: id, name: hit.title ?? "file") }
+        case .contact(let uid):
+            if model.index.hasContacts { path.append(Destination.contact(uid)) } else if let u = hit.url.flatMap(URL.init(string:)) { openURL(u) }
+        case .event(let cal, let file):
+            if model.index.hasCalendar {
+                Task { await searchCalendar.loadCalendars(model) }
+                path.append(Destination.event(EventRef(calendar: cal, file: file)))
+            } else if let u = hit.url.flatMap(URL.init(string:)) { openURL(u) }
         case .web(let url): openURL(url)
         case .none: break
         }

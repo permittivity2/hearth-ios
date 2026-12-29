@@ -117,7 +117,7 @@ import Foundation
         #expect(SearchHit(kind: "file", url: "https://drive.example.org/d/57").target == .file(id: 57))
         #expect(SearchHit(kind: "folder", url: "https://drive.example.org/f/9").target == .folder(id: 9))
         #expect(SearchHit(kind: "mail", url: "https://mail.example.org/?_task=mail&_mbox=INBOX&_uid=4&_action=show", folder: "INBOX", uid: 4).target == .mail(mailbox: "INBOX", uid: 4))
-        #expect(SearchHit(kind: "event", url: "https://calendar.example.org/ann/cal/x.ics").target == .web(URL(string: "https://calendar.example.org/ann/cal/x.ics")!))
+        #expect(SearchHit(kind: "event", url: "https://calendar.example.org/ann/cal/x.ics").target == .event(calendar: "cal", file: "x.ics"))   // 0.6.0: opens in the app
         #expect(SearchHit(kind: "file", url: "https://drive.example.org/d/Photos/a.jpg").target == .web(URL(string: "https://drive.example.org/d/Photos/a.jpg")!))
         #expect(SearchHit(kind: "contact").target == .none)
     }

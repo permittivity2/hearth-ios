@@ -72,6 +72,8 @@ final class AppModel {
         // `-HearthDemoAccounts` (the UI tests, with -HearthSimulateOffline): two attached accounts with copies of their
         // inboxes, nothing asked of a suite
         if args.contains("-HearthDemoAccounts") { DemoAccounts.seed(store: sessionStore, cache: rootCache) }
+        // `-HearthDemoAddressBook` (with the demo accounts): the first one's calendar and contacts, from its copy
+        if args.contains("-HearthDemoAddressBook") { DemoAddressBook.seed(cache: rootCache) }
         // `-HearthAppearance light|dark|system` and `-HearthSignInMode private|safari` (the UI tests)
         if let i = args.firstIndex(of: "-HearthAppearance"), i + 1 < args.count, let a = Appearance(rawValue: args[i + 1]) {
             UserDefaults.standard.set(a.rawValue, forKey: Appearance.key)
@@ -410,6 +412,8 @@ final class AppModel {
             if let draftUid { try? await api.draftDelete(uid: draftUid) }
         }
         let sent = await sender.flush()
+        // the address book's changes made offline go with the mail (Contacts/ContactsSync.swift)
+        await ContactsSync.shared.flush(ctx)
         ctx.refreshOutboxCount()
         if sent > 0 && ctx.id == active?.id { refreshTick += 1 }
     }

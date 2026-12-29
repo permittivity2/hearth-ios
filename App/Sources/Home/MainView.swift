@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The tabs follow the active account's suite's index (a switch of account builds them afresh): Mail (its badge the inbox's unread count), Drive, Notes and Search when it lists
-/// them; Chat (a page saying when it comes) and Settings always.
+/// them, Calendar and Contacts when it lists those (never before the index is known: a suite without them would flash them); Chat (a page saying when it comes) and Settings always.
 /// On an iPad (iOS 18) the tab bar becomes a sidebar.
 struct MainView: View {
     @Environment(AppModel.self) private var model
@@ -37,8 +37,13 @@ struct MainView: View {
             if showAll || index.hasNotes {
                 Tab("Notes", systemImage: "note.text", value: "notes") { NotesRoot() }
             }
-            // Chat: a page saying when it comes, on every suite
-            Tab("Chat", systemImage: "bubble.left.and.bubble.right", value: "chat") { ChatView() }
+            // Calendar, Contacts and Chat (a page saying when it comes, on every suite): eight names in a row do not fit
+            // the top bar (Settings went behind an arrow), so the bar holds "More": the three under a switch of its own
+            if index.hasCalendar || index.hasContacts {
+                Tab("More", systemImage: "ellipsis.circle", value: "more") { PadMore() }
+            } else {
+                Tab("Chat", systemImage: "bubble.left.and.bubble.right", value: "chat") { ChatView() }
+            }
             Tab("Settings", systemImage: "gearshape", value: "settings") { SettingsView() }
             if showAll || index.hasSearch {
                 Tab("Search", systemImage: "magnifyingglass", value: "search", role: .search) { SearchView() }
@@ -63,6 +68,13 @@ struct MainView: View {
             }
             if showAll || index.hasSearch {
                 SearchView().tabItem { Label("Search", systemImage: "magnifyingglass") }.tag("search")
+            }
+            // Calendar and Contacts (0.6.0) where the suite lists them: under More on an iPhone, beside Chat and Settings
+            if index.hasCalendar {
+                CalendarRoot().tabItem { Label("Calendar", systemImage: "calendar") }.tag("calendar")
+            }
+            if index.hasContacts {
+                ContactsRoot().tabItem { Label("Contacts", systemImage: "person.crop.circle") }.tag("contacts")
             }
             ChatView().tabItem { Label("Chat", systemImage: "bubble.left.and.bubble.right") }.tag("chat")
             SettingsView().tabItem { Label("Settings", systemImage: "gearshape") }.tag("settings")
@@ -111,5 +123,35 @@ private struct MoreBarHider: UIViewControllerRepresentable {
             super.viewWillDisappear(animated)
             if underMore { more?.setNavigationBarHidden(false, animated: false) }
         }
+    }
+}
+
+/// An iPad's "More" (0.6.0): Calendar, Contacts and Chat under a switch at the top, each screen whole beneath it (the
+/// contacts with their own split view). One tab in the bar, so no tab of the bar goes behind an arrow.
+struct PadMore: View {
+    @Environment(AppModel.self) private var model
+    @State private var page = "calendar"
+    var body: some View {
+        VStack(spacing: 0) {
+            Picker("Show", selection: $page) {
+                if model.index.hasCalendar { Text("Calendar").tag("calendar") }
+                if model.index.hasContacts { Text("Contacts").tag("contacts") }
+                Text("Chat").tag("chat")
+            }
+            .pickerStyle(.segmented)
+            .frame(maxWidth: 420)
+            .padding(.horizontal)
+            .padding(.vertical, 8)
+            .accessibilityIdentifier("padMorePicker")
+            Group {
+                switch page {
+                case "contacts": ContactsRoot()
+                case "chat": ChatView()
+                default: if model.index.hasCalendar { CalendarRoot() } else { ContactsRoot() }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(Theme.background)
     }
 }

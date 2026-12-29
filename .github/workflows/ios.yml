@@ -28,4 +28,4 @@ jobs:
           udid=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
           echo "simulator $udid"
           xcodebuild -project Hearth.xcodeproj -scheme Hearth -destination "id=$udid" -derivedDataPath build \
-            test -only-testing:HearthKitTests -only-testing:HearthUITests/HearthUITests/test00_onboardingAndConnectLink -only-testing:HearthUITests/HearthUITests/test15_accountsOffline -only-testing:HearthUITests/HearthUITests/test18_inviteBoxAndChatOffline -only-testing:HearthUITests/HearthUITests/test20_replyFromOffline
+            test -only-testing:HearthKitTests -only-testing:HearthUITests/HearthUITests/test00_onboardingAndConnectLink -only-testing:HearthUITests/HearthUITests/test15_accountsOffline -only-testing:HearthUITests/HearthUITests/test18_inviteBoxAndChatOffline -only-testing:HearthUITests/HearthUITests/test20_replyFromOffline -only-testing:HearthUITests/HearthUITests/test30_contactsAndCalendarOffline

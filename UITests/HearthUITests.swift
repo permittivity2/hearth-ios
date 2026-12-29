@@ -182,6 +182,13 @@ final class HearthUITests: XCTestCase {
         let t = app.tabBars.buttons[name]
         if t.exists { t.tap(); return }
         let more = app.tabBars.buttons["More"]
+        // an iPad (0.6.0): "More" of the top bar is a section -- a menu of Calendar, Contacts and Chat
+        if UIDevice.current.userInterfaceIdiom == .pad, !app.buttons[name].exists, app.buttons["More"].exists {
+            app.buttons["More"].firstMatch.tap()
+            let item = app.buttons[name].firstMatch
+            if item.waitForExistence(timeout: 3) { item.tap(); return }
+            shot("fail-more-pad-\(name)")
+        }
         if more.exists {
             // More shows the page it showed last; a second tap on it goes back to its list
             for _ in 0..<3 {
