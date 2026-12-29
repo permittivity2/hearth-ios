@@ -732,9 +732,22 @@ final class HearthUITests: XCTestCase {
     }
 
     /// Clears the invite field (its value is an address the test typed, never a secret).
+    /// Taps until the field has the keyboard (a hosted runner's first tap sometimes lands before the field takes it).
+    func focusInvite(_ field: XCUIElement, at dx: CGFloat = 0.5) {
+        for _ in 0..<5 {
+            field.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: 0.5)).tap()
+            let deadline = Date().addingTimeInterval(3)
+            while Date() < deadline {
+                if field.value(forKey: "hasKeyboardFocus") as? Bool ?? false { return }
+                usleep(200_000)
+            }
+        }
+        XCTFail("the invite field never took the keyboard")
+    }
+
     func clearInvite(_ field: XCUIElement) {
         // the cursor to the end first (a tap lands where it lands)
-        field.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        focusInvite(field, at: 0.9)
         let n = (field.value as? String)?.count ?? 0
         if n > 0 { field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: n + 2)) }
     }
@@ -753,7 +766,7 @@ final class HearthUITests: XCTestCase {
         sleep(1)
         shot("70-inbox-invite-box")
         // refused: in the suite's words
-        field.tap(); field.typeText("taken@example.com")
+        focusInvite(field); field.typeText("taken@example.com")
         XCTAssertTrue(app.buttons["inviteButton"].isEnabled)
         app.buttons["inviteButton"].tap()
         let msg = app.descendants(matching: .any)["inviteMessage"].firstMatch
