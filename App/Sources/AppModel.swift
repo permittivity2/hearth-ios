@@ -71,6 +71,8 @@ final class AppModel {
             sessionStore.removeAllAccounts()
             rootCache.clearAll()
             for k in ["lockEnabled", "notifyNewMail", Appearance.key, SignInMode.key, Self.activeKey] { UserDefaults.standard.removeObject(forKey: k) }
+            for k in UserDefaults.standard.dictionaryRepresentation().keys where k.hasPrefix("tabOrder:") || k.hasPrefix("mailFilter:") { UserDefaults.standard.removeObject(forKey: k) }
+            try? FileManager.default.removeItem(at: LocalContactsStore.defaultFolder)
         }
         // `-HearthDemoAccounts` (the UI tests, with -HearthSimulateOffline): two attached accounts with copies of their
         // inboxes, nothing asked of a suite

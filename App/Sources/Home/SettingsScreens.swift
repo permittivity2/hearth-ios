@@ -183,13 +183,14 @@ struct IdentitiesView: View {
     @State private var query = ""
     @State private var editing: IdentityEditTarget?
     @State private var searchTask: Task<Void, Never>?
+    @State private var reloadOnReturn = false
 
     var body: some View {
         List {
             if let error { ErrorLine(message: error).listRowBackground(Color.clear) }
             Section {
                 ForEach(rows) { r in
-                    Button { editing = IdentityEditTarget(row: r) } label: {
+                    NavigationLink { IdentityEditor(target: IdentityEditTarget(row: r), pushed: true) { Task { await reload() } } } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(r.email).foregroundStyle(.primary).lineLimit(1).truncationMode(.middle)
@@ -226,6 +227,7 @@ struct IdentitiesView: View {
             }
         }
         .sheet(item: $editing, onDismiss: { Task { await reload() } }) { IdentityEditor(target: $0) }
+        .onAppear { if reloadOnReturn { reloadOnReturn = false; Task { await reload() } } }
         .refreshable { await reload() }
         .task { if rows.isEmpty { await reload() } }
     }
@@ -259,6 +261,9 @@ struct IdentityEditor: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let target: IdentityEditTarget
+    /// Pushed in the list's own stack (an identity opened from the list), not a sheet of its own.
+    var pushed = false
+    var onDone: (() -> Void)? = nil
     @State private var email = ""
     @State private var name = ""
     @State private var organization = ""
@@ -270,9 +275,13 @@ struct IdentityEditor: View {
     @State private var saving = false
     @State private var confirmDelete = false
     @State private var started = false
+    @State private var deleteError: String?
 
     var body: some View {
-        NavigationStack {
+        if pushed { form } else { NavigationStack { form } }
+    }
+
+    private var form: some View {
             Form {
                 if let error { Section { ErrorLine(message: error).accessibilityIdentifier("identityError") }.hearthRow() }
                 Section {
@@ -312,6 +321,8 @@ struct IdentityEditor: View {
                 if target.row != nil {
                     Section {
                         Button("Delete identity", role: .destructive) { confirmDelete = true }.accessibilityIdentifier("deleteIdentity")
+                        // the suite's refusal where the button is (the top of a long form may be out of sight)
+                        if let deleteError { ErrorLine(message: deleteError).accessibilityIdentifier("identityError") }
                     } footer: { Text("The address stays yours to send from; only this From line with its name and signature goes, and the suite does not fill it in again.") }
                     .hearthRow()
                 }
@@ -331,7 +342,6 @@ struct IdentityEditor: View {
                 Button("Delete", role: .destructive) { Task { await delete() } }.accessibilityIdentifier("confirmDeleteIdentity")
             }
             .onAppear(perform: begin)
-        }
     }
 
     private func begin() {
@@ -356,14 +366,15 @@ struct IdentityEditor: View {
             } else {
                 _ = try await api.identityCreate(input)
             }
+            onDone?()
             dismiss()
         } catch { self.error = shownMessage(error) }
     }
 
     private func delete() async {
         guard let api = model.api, let r = target.row else { return }
-        do { try await api.identityDelete(id: r.id); dismiss() }
-        catch { self.error = shownMessage(error) }
+        do { try await api.identityDelete(id: r.id); onDone?(); dismiss() }
+        catch { deleteError = shownMessage(error) }
     }
 }
 

@@ -23,6 +23,15 @@ extension HearthUITests {
         return false
     }
 
+    /// A confirmation dialog's button: by its identifier, else by its label in a sheet or an alert (an older iOS).
+    func confirm(_ app: XCUIApplication, _ id: String, _ label: String) {
+        let byId = app.buttons[id].firstMatch
+        if byId.waitForExistence(timeout: 5) { byId.tap(); return }
+        for b in [app.sheets.buttons[label].firstMatch, app.alerts.buttons[label].firstMatch] where b.exists { b.tap(); return }
+        shot("fail-confirm-\(id)")
+        XCTFail("no \(id)\n\(describe(app))")
+    }
+
     func allowNotifications() {
         let sb = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let allow = sb.buttons["Allow"]
@@ -59,7 +68,9 @@ extension HearthUITests {
             XCTAssertEqual(app.tabBars.buttons.element(boundBy: 0).label, "Mail", describe(app))
             XCTAssertEqual(app.tabBars.buttons.element(boundBy: 1).label, "Search", describe(app))
         }
-        element(app, "tabOrderReset").tap()
+        let reset = element(app, "tabOrderReset")
+        for _ in 0..<3 where !(reset.exists && reset.isHittable) { app.swipeUp() }
+        reset.tap()
         sleep(1)
         if UIDevice.current.userInterfaceIdiom == .phone { XCTAssertEqual(app.tabBars.buttons.element(boundBy: 0).label, "Search") }
         goBack(app)
@@ -73,8 +84,7 @@ extension HearthUITests {
         XCTAssertTrue(element(app, "blocked-new-1@annabelle.longname.example.net").waitForExistence(timeout: 10), describe(app))
         shot("102-blocked")
         element(app, "unblock-new-1@annabelle.longname.example.net").tap()
-        let confirm = app.buttons["confirmUnblock"].firstMatch
-        XCTAssertTrue(confirm.waitForExistence(timeout: 5), describe(app)); confirm.tap()
+        confirm(app, "confirmUnblock", "Unblock")
         XCTAssertTrue(waitGone(element(app, "blocked-new-1@annabelle.longname.example.net")), describe(app))
         f.tap(); f.typeText("annabelle.longname@example.net")
         app.buttons["blockButton"].tap()
@@ -107,7 +117,7 @@ extension HearthUITests {
         let del = app.buttons["deleteIdentity"]
         for _ in 0..<3 where !(del.exists && del.isHittable) { app.swipeUp() }
         del.tap()
-        app.buttons["confirmDeleteIdentity"].firstMatch.tap()
+        confirm(app, "confirmDeleteIdentity", "Delete")
         XCTAssertTrue(waitLabel(element(app, "identityError"), contains: "default identity cannot be removed"), describe(app))
         shot("104-identity-default-refused")
         app.buttons["cancelIdentity"].tap()
@@ -131,30 +141,13 @@ extension HearthUITests {
         app.buttons["aiAgreeConfirm"].tap()
         XCTAssertTrue(waitLabel(element(app, "aiStatus-search"), contains: "Agreed"), describe(app))
         element(app, "aiWithdraw-search").tap()
-        app.buttons["confirmWithdraw"].firstMatch.tap()
+        confirm(app, "confirmWithdraw", "Withdraw")
         XCTAssertTrue(waitLabel(element(app, "aiStatus-search"), contains: "Not agreed"), describe(app))
     }
 
     func test41_searchAndCalendarOffline() throws {
         let app = demoSuite()
-        // Ask: a pointer until agreed
-        tab(app, "Search")
-        XCTAssertTrue(element(app, "aiPointer").waitForExistence(timeout: 10), describe(app))
-        openSettings(app, "settingsAI")
-        element(app, "aiAgree-search").tap()
-        XCTAssertTrue(app.buttons["aiAgreeConfirm"].waitForExistence(timeout: 10)); app.buttons["aiAgreeConfirm"].tap()
-        XCTAssertTrue(waitLabel(element(app, "aiStatus-search"), contains: "Agreed"), describe(app))
-        tab(app, "Search")
-        let toggle = app.switches["useAIToggle"].firstMatch
-        XCTAssertTrue(toggle.waitForExistence(timeout: 10), describe(app))
-        if (toggle.value as? String) != "1" { toggle.switches.firstMatch.exists ? toggle.switches.firstMatch.tap() : toggle.tap() }
-        let field = app.searchFields.firstMatch
-        field.tap(); field.typeText("dentist\n")
-        XCTAssertTrue(waitLabel(element(app, "aiAnswerText"), contains: "dentist appointment", timeout: 15), describe(app))
-        XCTAssertTrue(element(app, "aiCited-Dentist").exists, describe(app))
-        sleep(1)
-        shot("110-search-ask")
-
+        tab(app, "Mail")
         // Calendar: an invitation, no calendar yet on the suite, one made, then yes
         tab(app, "Calendar")
         let banner = element(app, "invitationsBanner")
@@ -177,8 +170,7 @@ extension HearthUITests {
         XCTAssertTrue(title.waitForExistence(timeout: 10)); title.tap(); title.typeText("Guest test")
         let guest = app.textFields["guestField"]
         for _ in 0..<3 where !(guest.exists && guest.isHittable) { app.swipeUp() }
-        guest.tap(); guest.typeText("friend@gmail.com")
-        app.buttons["addGuestButton"].tap()
+        guest.tap(); guest.typeText("friend@gmail.com\n")
         XCTAssertTrue(element(app, "guest-friend@gmail.com").waitForExistence(timeout: 5), describe(app))
         let menu = app.buttons["addReminderMenu"]
         for _ in 0..<3 where !(menu.exists && menu.isHittable) { app.swipeUp() }
@@ -200,16 +192,42 @@ extension HearthUITests {
         work.tap()
         XCTAssertTrue(app.textFields["calendarNameField"].waitForExistence(timeout: 10))
         app.buttons["deleteCalendar"].tap()
-        let sure = app.buttons["confirmDeleteCalendar"].firstMatch
-        XCTAssertTrue(sure.waitForExistence(timeout: 5), describe(app))
         shot("113-calendar-delete-asked")
-        sure.tap()
+        confirm(app, "confirmDeleteCalendar", "Delete for good")
         XCTAssertTrue(waitGone(app.textFields["calendarNameField"]), describe(app))
         app.buttons["Done"].firstMatch.tap()
+        // Ask: a pointer until agreed
+        tab(app, "Search")
+        XCTAssertTrue(element(app, "aiPointer").waitForExistence(timeout: 10), describe(app))
+        openSettings(app, "settingsAI")
+        element(app, "aiAgree-search").tap()
+        XCTAssertTrue(app.buttons["aiAgreeConfirm"].waitForExistence(timeout: 10)); app.buttons["aiAgreeConfirm"].tap()
+        XCTAssertTrue(waitLabel(element(app, "aiStatus-search"), contains: "Agreed"), describe(app))
+        tab(app, "Search")
+        let toggle = app.switches["useAIToggle"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10), describe(app))
+        if (toggle.value as? String) != "1" { toggle.switches.firstMatch.exists ? toggle.switches.firstMatch.tap() : toggle.tap() }
+        let field = app.searchFields.firstMatch
+        field.tap(); field.typeText("dentist\n")
+        XCTAssertTrue(waitLabel(element(app, "aiAnswerText"), contains: "dentist appointment", timeout: 15), describe(app))
+        XCTAssertTrue(element(app, "aiCited-Dentist").exists, describe(app))
+        sleep(1)
+        shot("110-search-ask")
+
     }
 
     func test42_contactsAndFooterOffline() throws {
         let app = demoSuite()
+        // All | Unread beside the age line: the read message goes, the unread stay; kept for the folder
+        let unread = app.segmentedControls["mailFilter"].buttons["Unread"]
+        XCTAssertTrue(unread.waitForExistence(timeout: 15), describe(app))
+        XCTAssertTrue(row(app, "Minutes of the meeting").waitForExistence(timeout: 10))
+        unread.tap()
+        XCTAssertTrue(waitGone(row(app, "Minutes of the meeting")), describe(app))
+        XCTAssertTrue(row(app, "Quarterly numbers").exists, describe(app))
+        shot("119-mail-unread-filter")
+        app.segmentedControls["mailFilter"].buttons["All"].tap()
+        XCTAssertTrue(row(app, "Minutes of the meeting").waitForExistence(timeout: 10), describe(app))
         // reply-from: the suite's reply_from beats the To line
         let r = row(app, "Quarterly numbers")
         XCTAssertTrue(r.waitForExistence(timeout: 30), describe(app)); r.tap()
@@ -246,7 +264,7 @@ extension HearthUITests {
         XCTAssertTrue(element(app, "contactPhoto").waitForExistence(timeout: 10), describe(app))
         shot("123-contact-photo")
         app.buttons["removePhotoButton"].tap()
-        app.buttons["confirmRemovePhoto"].firstMatch.tap()
+        confirm(app, "confirmRemovePhoto", "Remove photo")
         XCTAssertTrue(waitGone(element(app, "contactPhoto")), describe(app))
         XCTAssertTrue(waitLabel(app.buttons["setPhotoButton"].firstMatch, contains: "Add photo"), describe(app))
         back(app)
@@ -256,9 +274,9 @@ extension HearthUITests {
         app.buttons["contactsTrashButton"].firstMatch.tap()
         let old = app.buttons["destroy-Old Contact"]
         XCTAssertTrue(old.waitForExistence(timeout: 10), describe(app))
-        old.tap(); app.buttons["confirmDestroy"].firstMatch.tap()
+        old.tap(); confirm(app, "confirmDestroy", "Delete for good")
         XCTAssertTrue(waitLabel(element(app, "trashNotice"), contains: "deleted for good"), describe(app))
-        app.buttons["emptyTrashButton"].tap(); app.buttons["confirmEmptyTrash"].firstMatch.tap()
+        app.buttons["emptyTrashButton"].tap(); confirm(app, "confirmEmptyTrash", "Empty the trash")
         XCTAssertTrue(waitLabel(element(app, "trashNotice"), contains: "1 deleted for good"), describe(app))
         shot("124-trash-emptied")
         app.buttons["Done"].firstMatch.tap()
@@ -299,7 +317,9 @@ extension HearthUITests {
         element(app, "tabDown-search").tap(); sleep(1)
         if UIDevice.current.userInterfaceIdiom == .phone { XCTAssertEqual(app.tabBars.buttons.element(boundBy: 0).label, "Mail", describe(app)) }
         shot("200-live-tab-order")
-        element(app, "tabOrderReset").tap(); sleep(1)
+        let reset = element(app, "tabOrderReset")
+        for _ in 0..<3 where !(reset.exists && reset.isHittable) { app.swipeUp() }
+        reset.tap(); sleep(1)
         goBack(app)
         // blocked addresses: block a masked address, see why, unblock
         openSettings(app, "settingsBlocked")
@@ -308,11 +328,12 @@ extension HearthUITests {
         f.tap(); f.typeText(masked)
         app.buttons["blockButton"].tap()
         let blockedRow = element(app, "blocked-\(masked)")
-        XCTAssertTrue(blockedRow.waitForExistence(timeout: 20), describe(app))
+        if !blockedRow.waitForExistence(timeout: 20) { shot("fail-live-block"); print("V7-FAIL notice=\(element(app, "blockNotice").exists ? element(app, "blockNotice").label : "-") error=\(element(app, "blockError").exists ? element(app, "blockError").label : "-")") }
+        XCTAssertTrue(blockedRow.exists, describe(app))
         print("V7-PROOF blocked-row=\(blockedRow.label)")
         shot("201-live-blocked")
         element(app, "unblock-\(masked)").tap()
-        app.buttons["confirmUnblock"].firstMatch.tap()
+        confirm(app, "confirmUnblock", "Unblock")
         XCTAssertTrue(waitGone(blockedRow, timeout: 20), describe(app))
         f.tap(); f.typeText("app-ios@mailmasker.dev"); app.buttons["blockButton"].tap()
         let be = element(app, "blockError")
@@ -331,6 +352,7 @@ extension HearthUITests {
         app.buttons["saveIdentity"].tap()
         XCTAssertTrue(waitGone(em, timeout: 20), describe(app))
         let search = app.searchFields.firstMatch
+        for _ in 0..<10 where !search.exists { app.swipeDown() }
         search.tap(); search.typeText("ios7-id-\(s)")
         let idRow = element(app, "identity-\(idAddr)")
         XCTAssertTrue(idRow.waitForExistence(timeout: 20), describe(app))
@@ -345,7 +367,7 @@ extension HearthUITests {
         XCTAssertEqual(app.textFields["identityReplyTo"].value as? String, "app-ios@mailmasker.dev")
         let del = app.buttons["deleteIdentity"]
         for _ in 0..<3 where !(del.exists && del.isHittable) { app.swipeUp() }
-        del.tap(); app.buttons["confirmDeleteIdentity"].firstMatch.tap()
+        del.tap(); confirm(app, "confirmDeleteIdentity", "Delete")
         XCTAssertTrue(waitGone(app.textFields["identityReplyTo"], timeout: 20), describe(app))
         XCTAssertTrue(waitGone(idRow, timeout: 20), describe(app))
         clearSearch(app)
@@ -353,7 +375,7 @@ extension HearthUITests {
         XCTAssertTrue(def.waitForExistence(timeout: 20), describe(app)); def.tap()
         let d2 = app.buttons["deleteIdentity"]
         for _ in 0..<3 where !(d2.exists && d2.isHittable) { app.swipeUp() }
-        d2.tap(); app.buttons["confirmDeleteIdentity"].firstMatch.tap()
+        d2.tap(); confirm(app, "confirmDeleteIdentity", "Delete")
         let ie = element(app, "identityError")
         XCTAssertTrue(ie.waitForExistence(timeout: 20), describe(app))
         print("V7-PROOF default-delete-refusal=\(ie.label)")
@@ -445,8 +467,7 @@ extension HearthUITests {
         if v7Send {
             let g = app.textFields["guestField"]
             for _ in 0..<3 where !(g.exists && g.isHittable) { app.swipeUp() }
-            g.tap(); g.typeText("jeff20170316@gmail.com")
-            app.buttons["addGuestButton"].tap()
+            g.tap(); g.typeText("jeff20170316@gmail.com\n")
             XCTAssertTrue(element(app, "guest-jeff20170316@gmail.com").waitForExistence(timeout: 5))
         }
         let menu = app.buttons["addReminderMenu"]
@@ -487,15 +508,14 @@ extension HearthUITests {
         print("V7-PROOF moved=\(cal.label)")
         shot("214-live-event-moved")
         eventAction(app, "deleteEventButton")
-        let confirm = app.buttons["confirmDeleteEvent"].firstMatch
-        XCTAssertTrue(confirm.waitForExistence(timeout: 5), describe(app)); confirm.tap()
+        confirm(app, "confirmDeleteEvent", "Delete")
         sleep(3)
         // the calendar deleted, asked first
         app.buttons["calendarsMenu"].tap()
         app.buttons["editCalendarsButton"].firstMatch.tap()
         let mc2 = app.buttons["manageCalendar-iOS7 \(s) renamed"]
         XCTAssertTrue(mc2.waitForExistence(timeout: 15)); mc2.tap()
-        app.buttons["deleteCalendar"].tap(); app.buttons["confirmDeleteCalendar"].firstMatch.tap()
+        app.buttons["deleteCalendar"].tap(); confirm(app, "confirmDeleteCalendar", "Delete for good")
         XCTAssertTrue(waitGone(mc2, timeout: 20), describe(app))
         app.buttons["Done"].firstMatch.tap(); sleep(1)
 
@@ -506,11 +526,11 @@ extension HearthUITests {
             XCTAssertTrue(c.waitForExistence(timeout: 20), describe(app)); c.tap()
             XCTAssertTrue(element(app, "contactPhoto").waitForExistence(timeout: 20), describe(app))
             shot("215-live-contact-photo")
-            app.buttons["removePhotoButton"].tap(); app.buttons["confirmRemovePhoto"].firstMatch.tap()
+            app.buttons["removePhotoButton"].tap(); confirm(app, "confirmRemovePhoto", "Remove photo")
             XCTAssertTrue(waitGone(element(app, "contactPhoto"), timeout: 20), describe(app))
             print("V7-PROOF photo-removed=\(who)")
             app.buttons["deleteContactButton"].exists ? app.buttons["deleteContactButton"].tap() : eventAction(app, "deleteContactButton")
-            app.buttons["confirmDeleteContact"].firstMatch.tap()
+            confirm(app, "confirmDeleteContact", "Move to Trash")
             sleep(3)
             back(app)
         }
@@ -519,13 +539,13 @@ extension HearthUITests {
         if let who = env["HEARTH_V7_PHOTO_NAME"], !who.isEmpty {
             let d = app.buttons["destroy-\(who)"]
             XCTAssertTrue(d.waitForExistence(timeout: 20), describe(app)); d.tap()
-            app.buttons["confirmDestroy"].firstMatch.tap()
+            confirm(app, "confirmDestroy", "Delete for good")
             XCTAssertTrue(waitLabel(element(app, "trashNotice"), contains: "deleted for good", timeout: 20), describe(app))
             print("V7-PROOF destroyed=\(element(app, "trashNotice").label)")
         }
         let empty = app.buttons["emptyTrashButton"]
         if empty.waitForExistence(timeout: 10) {
-            empty.tap(); app.buttons["confirmEmptyTrash"].firstMatch.tap()
+            empty.tap(); confirm(app, "confirmEmptyTrash", "Empty the trash")
             XCTAssertTrue(waitLabel(element(app, "trashNotice"), contains: "deleted for good", timeout: 30), describe(app))
             print("V7-PROOF emptied=\(element(app, "trashNotice").label)")
         }

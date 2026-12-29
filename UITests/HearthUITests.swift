@@ -895,6 +895,8 @@ final class HearthUITests: XCTestCase {
         let note = app.staticTexts["fromOtherNote"].firstMatch
         let said = note.waitForExistence(timeout: 5) ? note.label : "-"
         app.buttons["fromOtherUse"].firstMatch.tap()
+        // an iPad with the keyboard up can take the first tap for the field: once more while the picker stays
+        for _ in 0..<2 where !waitGone(field, timeout: 3) && app.buttons["fromOtherUse"].firstMatch.exists { app.buttons["fromOtherUse"].firstMatch.tap() }
         waitFrom(app, address)
         sleep(1)   // the picker's sheet closing takes a tap with it
         return said

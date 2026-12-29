@@ -370,7 +370,7 @@ struct ContactsTrashView: View {
                         if canPurge {
                             Button { confirmDestroy = c } label: { Image(systemName: "trash.slash") }
                                 .buttonStyle(.borderless).foregroundStyle(Theme.danger)
-                                .accessibilityLabel("Delete for good").accessibilityIdentifier("destroy-\(c.displayName)")
+                                .accessibilityLabel("Delete \(c.displayName) for good").accessibilityIdentifier("destroy-\(c.displayName)")
                         }
                     }
                     .hearthRow()

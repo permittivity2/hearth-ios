@@ -31,7 +31,12 @@ struct MailList: View {
         var id: String { "\(mailbox)/\(uid)" }
     }
 
-    private var items: [MailHeader] { model.mail.items(mailbox) }
+    private var allItems: [MailHeader] { model.mail.items(mailbox) }
+    /// What the list shows: every message, or the unread ones only (All | Unread beside the age line; the API's
+    /// mail-list has no unread filter, so the copy on the device is filtered -- the pages already read).
+    private var items: [MailHeader] { unreadOnly ? allItems.filter { !$0.isSeen } : allItems }
+    @State private var unreadOnly = false
+    private var filterKey: String { "mailFilter:\(model.active?.id ?? "-"):\(mailbox)" }
     private var next: Int64? { model.mail.pages[mailbox]?.next }
     private var isDrafts: Bool { folders.first { $0.name == mailbox }?.role == "drafts" || mailbox == "Drafts" }
 
@@ -175,7 +180,25 @@ struct MailList: View {
                 .listRowBackground(Color.clear)
                 .accessibilityIdentifier("mailNotice")
             }
-            if (updated != nil || error != nil) && !editing {
+            if !editing && results == nil {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        if updated != nil || error != nil { CacheAgeLine(updated: updated, offline: error != nil) }
+                        Spacer(minLength: 8)
+                        Picker("Show", selection: Binding(get: { unreadOnly }, set: { unreadOnly = $0; UserDefaults.standard.set($0, forKey: filterKey) })) {
+                            Text("All").tag(false)
+                            Text("Unread").tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                        .fixedSize()
+                        .accessibilityIdentifier("mailFilter")
+                    }
+                    if let error { ErrorLine(message: error) }
+                }
+                .listRowBackground(Color.clear)
+                .onAppear { unreadOnly = UserDefaults.standard.bool(forKey: filterKey) }
+                .onChange(of: filterKey) { _, k in unreadOnly = UserDefaults.standard.bool(forKey: k) }
+            } else if (updated != nil || error != nil) && !editing {
                 VStack(alignment: .leading, spacing: 4) {
                     CacheAgeLine(updated: updated, offline: error != nil)
                     if let error { ErrorLine(message: error) }
@@ -201,7 +224,8 @@ struct MailList: View {
                 }
             } else {
                 if items.isEmpty && !loading && error == nil {
-                    EmptyState(systemImage: "envelope", text: "Nothing in \(mailbox)").listRowBackground(Color.clear)
+                    EmptyState(systemImage: "envelope", text: unreadOnly && !allItems.isEmpty ? "No unread mail in \(mailbox)" : "Nothing in \(mailbox)").listRowBackground(Color.clear)
+                        .accessibilityIdentifier("mailEmpty")
                 }
                 ForEach(items) { h in
                     if editing {
