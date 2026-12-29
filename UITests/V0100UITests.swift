@@ -184,12 +184,15 @@ extension HearthUITests {
         XCTAssertTrue(waitLabel(text, contains: "MIME-Version"), describe(app))
         XCTAssertFalse(text.label.contains("Subject:"), text.label)
         shot("722-headers-found")
-        app.buttons["headersCopy"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["Copied"].firstMatch.waitForExistence(timeout: 5) || textShown(app, "Copied"), describe(app))
-        // the search field holds the bar while it is active: closed first
+        // the search field holds the bar (and the first tap) while it is active: closed first
         for name in ["Cancel", "Close"] where !app.buttons["headersDone"].firstMatch.exists && app.buttons[name].firstMatch.exists {
             app.buttons[name].firstMatch.tap(); sleep(1)
         }
+        for _ in 0..<2 where !app.buttons["Copied"].firstMatch.exists {
+            app.buttons["headersCopy"].firstMatch.tap()
+            _ = app.buttons["Copied"].firstMatch.waitForExistence(timeout: 4)
+        }
+        XCTAssertTrue(app.buttons["Copied"].firstMatch.exists || textShown(app, "Copied"), describe(app))
         XCTAssertTrue(app.buttons["headersDone"].firstMatch.waitForExistence(timeout: 5), describe(app))
         app.buttons["headersDone"].firstMatch.tap()
         XCTAssertTrue(waitGone(element(app, "headersText")), describe(app))

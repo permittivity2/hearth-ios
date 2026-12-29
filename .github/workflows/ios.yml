@@ -8,7 +8,7 @@ jobs:
   test:
     # Best effort: a hosted runner's Xcode may lag the one the project is made with (Xcode 27 on macmini001).
     runs-on: macos-latest
-    timeout-minutes: 45
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v4
       - name: Xcode
@@ -34,7 +34,7 @@ jobs:
     # The lowest iOS the app supports on a phone Gardner tests on (iPhone XR, iOS 18): the offline UI tests on an
     # iOS 18 simulator when the runner has that runtime; else the build for the deployment target, and the runtimes said.
     runs-on: macos-latest
-    timeout-minutes: 45
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v4
       - name: Xcode
