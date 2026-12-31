@@ -10,12 +10,23 @@ struct PasscodeInput: View {
     var id: String = "passcode"
     var legend: String?
     var onSubmit: () -> Void = {}
+    @FocusState private var typing: Bool
 
     var body: some View {
         switch entry.kind {
         case .pin:
             SecureField("PIN (\(limits.minPin) digits or more)", text: $entry.text)
                 .keyboardType(.numberPad)
+                .focused($typing)
+                // the number pad has no return key: Done puts it away
+                .toolbar {
+                    if typing {
+                        ToolbarItemGroup(placement: .keyboard) {
+                            Spacer()
+                            Button("Done") { typing = false }.accessibilityIdentifier("keyboardDone")
+                        }
+                    }
+                }
                 .onSubmit(onSubmit)
                 .accessibilityIdentifier("\(id)-pin")
         case .passphrase:

@@ -239,7 +239,13 @@ App Store build, no IPA.
   in a relay in memory) on iOS 18.6 and 27.3; test85-89 live on mailmasker.dev. **Core 0.1.1** (setting chat up
   again): after a new identity the app removes the account's old chat devices from the relay (tried again at the next
   start if that fails); other people's old devices are left out of new chats ("... has an old device that was left
-  out") and a conversation's About offers Remove old devices (test90). Parity: Android has no chat yet
+  out") and a conversation's About offers Remove old devices (test90).
+- **0.13.1** (hearth-chat-core 0.1.2, hearthd 0.144.0; `docs/chat.md`): the daily/weekly unlock's session secret in
+  the Keychain (this device only, same boot, until the window ends), a rollback floor (an older store copy is refused
+  as changed outside the app), another copy of a conversation offered by a Welcome waits for "Replace it / Keep mine",
+  Remove old devices fetches the lists first; a new chat identity on an account with a second factor asks for a code,
+  without one it is limited to once an hour; the relay's 429s say how long to wait, a 413 that the message is too
+  large. Parity: Android has no chat yet
   (its M2 build is planned; both major 0).
 - **The connect link** `https://account.<bd>/app/connect?u=<email>` and `hearth://connect?bd=<bd>&u=<email>` fill
   the suite and the address; the address goes to the login as `login_hint`. The QR scanner (VisionKit) reads the

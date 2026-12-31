@@ -137,10 +137,7 @@ final class AppModel {
         // later put that older copy back (a restored backup): the rollback floor must refuse it
         let demoStore = ChatFiles.folder.appendingPathComponent("\(DemoAccounts.first.id).store")
         let snapshot = FileManager.default.temporaryDirectory.appendingPathComponent("chat-demo-snapshot.store")
-        if args.contains("-HearthDemoChatSnapshot") {
-            try? FileManager.default.removeItem(at: snapshot)
-            try? FileManager.default.copyItem(at: demoStore, to: snapshot)
-        }
+        if args.contains("-HearthDemoChatSnapshot") { try? FileManager.default.removeItem(at: snapshot) }
         if args.contains("-HearthDemoChatRollback"), FileManager.default.fileExists(atPath: snapshot.path) {
             try? FileManager.default.removeItem(at: demoStore)
             try? FileManager.default.copyItem(at: snapshot, to: demoStore)
@@ -656,6 +653,13 @@ final class AppModel {
         let models = Array(chatModels.values)
         Task {
             for c in models { await c.lockForBackground() }
+            // `-HearthDemoChatSnapshot` (the UI tests): the store as written at the first trip to the background
+            if TestHooks.arguments.contains("-HearthDemoChatSnapshot") {
+                let snap = FileManager.default.temporaryDirectory.appendingPathComponent("chat-demo-snapshot.store")
+                if !FileManager.default.fileExists(atPath: snap.path) {
+                    try? FileManager.default.copyItem(at: ChatFiles.folder.appendingPathComponent("\(DemoAccounts.first.id).store"), to: snap)
+                }
+            }
             app.endBackgroundTask(bg)
         }
     }

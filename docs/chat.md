@@ -126,6 +126,39 @@ identity**, and the relay still holds the account's old devices. The core's rule
   which is empty in a Release build: the UI tests and the phone builds are Debug; a Release build compiles and sees
   none.
 
+## 0.13.1: hearth-chat-core 0.1.2 and hearthd 0.144.0
+
+- **The unlock window's session secret** (`KeychainSessionKeys`, the core's `SessionKeys`): since 0.1.2 a daily or
+  weekly unlock no longer opens from the store file and the device secret alone; the core keeps a random session secret
+  apart, and the app puts it in a Keychain item per account (service `<bundle>.chat-session`, account
+  `<account>|<name>`), `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, holding JSON `{boot, expires, secret}`. `get`
+  answers it only on the same boot (`AppleBootId`) and before `expires` = the time it was written + the core's `ttlMs`
+  (the window); otherwise it deletes the item and answers nothing. Lock now, a new window, Forget and a new store
+  remove it. So the window outlives the app's process being ended by iOS, and never a restart or its own end.
+- **The rollback floor** (`KeychainRollbackFloor`): the highest store generation seen, per account, in the Keychain
+  (after first unlock, this device only); an older store file (a restored backup, a copy put back) is refused as
+  "changed outside the app" -- a screen says so plainly ("Chat on this phone was changed outside the app", no wrong
+  passcode counted, Set chat up again). Reset whenever the store is erased or made anew.
+- **`setCounterKey`** is for an app whose every `mix` needs a biometric prompt: this one's `EnclaveSecret` answers
+  without one, so the counter challenge is answered through the ordinary `DeviceSecret` and `setCounterKey` is not used.
+- **A store of 0.1.0/0.1.1** is upgraded to format v2 at its first unlock; the cached unlock does not survive it, so
+  the passcode is asked once after the update.
+- **Replaced Welcomes**: a Welcome for a conversation this phone still has (`Joined.replaced.needsConfirmation`: a
+  device removed and added back while away looks exactly like a member's fork) changes nothing until the person
+  chooses: the thread shows "<inviter> added you to a conversation that replaces the one you have with <members>"
+  with **Replace it** (`confirmReplace`) / **Keep mine** (`declineReplace`); the list marks it "Choose a copy";
+  `pendingReplacements()` survives restarts (saved with the client). A Welcome after a removal this phone saw is
+  "You were added back to this conversation."
+- **Remove old devices** fetches each stale person's signed device list first (the core removes only after a list
+  taken in within two minutes), on the button, never by itself; About shows the list versions this phone has.
+- **The relay's new answers** (hearthd 0.144.0, `docs/chat.md` there): `chat-identity-set` replacing an existing key
+  on an account **with a second factor** answers 403 `needs: code` (`reason` missing|wrong|reused|expired): chat is
+  set up and unlocked, and a code box asks for the authenticator's six digits, a mailed code or a recovery code; the
+  same body goes again with `code` (that request only; never kept). **Without a second factor** a new identity is
+  allowed once an hour: "Setting chat up again (a new chat identity) is limited to once an hour on an account without
+  a second factor. Try again in N minutes." Every 429 (claims, sends, the storage quota) says the relay's sentence and
+  "Try again in N minutes" (`retry_after`); a 413 says the message is over 256 KiB.
+
 ## Privacy on the screen
 
 - The whole chat screen (and its sheets) is covered while the app is not active -- the app switcher's picture, a
@@ -168,6 +201,10 @@ the passcode, notifications, this account's chat devices, forget chat on this ph
   sockets: the watchdog at 60 s and no backoff after it, 4403 stops, the long-poll fallback, a wake reopening a stale
   socket), `ChatSyncTests` (the order ingest, lists, commit, ack; items seen twice; a locked store acks nothing; the
   locked background check never acks or moves the cursor and notifies once per batch), `ChatPasscodeTests`.
+- `ChatRelayWordsTests` (0.13.1): the 403 `needs: code` answer, the reasons' words, `retry_after` waits, 413. UI:
+  test95 (the code box: a wrong code said so, the right one publishes), test96 (a replaced Welcome: Replace it),
+  test97 (an older store copy put back: refused as changed outside the app). Live: test98 (a real second factor: the
+  realm asks, the authenticator's code confirms), test99 (added back after the peer removed and re-added the phone).
 - `ChatReviewTests`: the identity check's three answers (only 404 is "none"), pending removals kept until the realm
   answers (offline and 5xx keep; 2xx and 404 drop), the suggested label. UI: test91 (the realm cannot answer: setup
   waits, Check again), test92 (Forget while the realm is down: said plainly, the removal pending, sent at the next

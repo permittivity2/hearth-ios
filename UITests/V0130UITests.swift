@@ -1,4 +1,5 @@
 import XCTest
+import CryptoKit
 
 /// 0.13.0: Hearth Chat. test81-83 run with no realm (CI): the chat relay in memory with two people on it, Bob and Cat,
 /// each a real hearth-chat-core device in the app's process (`-HearthDemoChat`, App/Sources/Accounts/DemoChat.swift);
@@ -16,9 +17,14 @@ extension HearthUITests {
     }
 
     func tapSwitch(_ app: XCUIApplication, _ id: String) {
+        // the number pad covers half of a small phone's screen, and the swipes below would land on it
+        let done = app.buttons["keyboardDone"].firstMatch
+        if done.exists && done.isHittable { done.tap() }
         let s = app.switches[id].firstMatch
         for _ in 0..<6 where !s.exists || !s.isHittable { app.swipeUp() }
-        XCTAssertTrue(s.waitForExistence(timeout: w(5)), "no switch \(id)")
+        for _ in 0..<8 where !s.exists || !s.isHittable { app.swipeDown() }
+        if !s.waitForExistence(timeout: w(5)) { shot("fail-switch-\(id)") }
+        XCTAssertTrue(s.exists, "no switch \(id)\n\(describe(app))")
         if s.value as? String != "1" { s.switches.firstMatch.exists ? s.switches.firstMatch.tap() : s.tap() }
         if s.value as? String != "1" { s.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap() }
     }
@@ -60,7 +66,7 @@ extension HearthUITests {
     }
 
     /// First use with a PIN (the quickest), every open (or once a day).
-    func chatSetUpWithPin(_ app: XCUIApplication, _ pin: String, daily: Bool = false) {
+    func chatSetUpWithPin(_ app: XCUIApplication, _ pin: String, daily: Bool = false, expectList: Bool = true) {
         XCTAssertTrue(element(app, "chatSetupIntro").waitForExistence(timeout: w(20)), "the first-use screen\n\(describe(app))")
         if element(app, "chatSetupUnknownWhy").exists { print("SETUP-UNKNOWN \(element(app, "chatSetupUnknownWhy").label)") }
         typeInto(app, "setup-pin", pin, secure: true)
@@ -76,8 +82,12 @@ extension HearthUITests {
         }
         tapSwitch(app, "chatSetupAck")
         // the account had chat elsewhere already (a new identity here): its own box to tick
-        if app.switches["chatSetupAckOther"].exists || element(app, "chatSetupAckOther").exists { tapSwitch(app, "chatSetupAckOther") }
+        app.swipeUp()
+        if app.switches["chatSetupAckOther"].exists || element(app, "chatSetupAckOther").exists || shownCI(app, "already has chat on another", timeout: 2) {
+            tapSwitch(app, "chatSetupAckOther")
+        }
         tapButton(app, "chatSetupGo")
+        guard expectList else { return }
         XCTAssertTrue(element(app, "chatList").waitForExistence(timeout: w(30)), "chat open after first use\n\(describe(app))")
     }
 
@@ -340,6 +350,83 @@ extension HearthUITests {
         XCTAssertTrue(element(again, "chatSetupIntro").waitForExistence(timeout: w(20)), describe(again))
     }
 
+    // MARK: 0.13.1 (hearth-chat-core 0.1.2, hearthd 0.144.0)
+
+    /// An account with a second factor sets chat up again: the realm asks for a code (a wrong one said so), then takes it.
+    func test95_chatIdentityCodeOffline() throws {
+        let app = launch(reset: true, extra: Self.demoChat + ["-HearthDemoChat2FA"])
+        chatTab(app)
+        chatSetUpWithPin(app, "640812")
+        tapButton(app, "chatSettings")
+        tapButton(app, "chatForget")
+        let forget = app.buttons["Forget"].firstMatch
+        XCTAssertTrue(forget.waitForExistence(timeout: w(5)))
+        forget.tap()
+        chatSetUpWithPin(app, "640812", expectList: false)
+        XCTAssertTrue(element(app, "chatCode").waitForExistence(timeout: w(30)), "the code box\n\(describe(app))")
+        XCTAssertTrue(shownCI(app, "needs a code"))
+        typeInto(app, "chatCode", "000000")
+        tapButton(app, "chatCodeGo")
+        XCTAssertTrue(shownCI(app, "That code is not right", timeout: 15), describe(app))
+        shot("95-code")
+        typeInto(app, "chatCode", "123456")
+        tapButton(app, "chatCodeGo")
+        XCTAssertTrue(element(app, "chatList").waitForExistence(timeout: w(20)), "published with the code\n\(describe(app))")
+    }
+
+    /// Bob removes this phone's device without the phone hearing of it and adds it back: another copy of a conversation
+    /// the phone has. Nothing changes until the person chooses; Replace it switches.
+    func test96_chatReplacedWelcomeOffline() throws {
+        let app = launch(reset: true, extra: Self.demoChat)
+        chatTab(app)
+        chatSetUpWithPin(app, "318274")
+        let req = app.buttons["Requests (1)"].firstMatch
+        XCTAssertTrue(req.waitForExistence(timeout: w(20)), describe(app))
+        req.tap()
+        element(app, "conv-bob@example.net").tap()
+        tapButton(app, "requestAccept")
+        typeInto(app, "chatComposer", "Bob, add me back please.")
+        tapButton(app, "chatSend")
+        XCTAssertTrue(element(app, "offerWords").waitForExistence(timeout: w(30)), "the offer\n\(describe(app))")
+        XCTAssertTrue(shownCI(app, "replaces the one you have with"))
+        shot("96-offer")
+        tapButton(app, "offerReplace")
+        XCTAssertTrue(shownCI(app, "You switched to the offered copy", timeout: 20), describe(app))
+        XCTAssertTrue(waitGone(element(app, "offerWords")))
+    }
+
+    /// An older copy of the store put back (a restored backup): refused as changed outside the app, no passcode counted.
+    func test97_chatRollbackRefusedOffline() throws {
+        var app = launch(reset: true, extra: Self.demoChat + ["-HearthDemoChatSnapshot"])
+        chatTab(app)
+        chatSetUpWithPin(app, "905126")
+        // the copy is taken when the app first goes to the background (the store written as it locks)
+        XCUIDevice.shared.press(.home)
+        sleep(3)
+        app.activate()
+        unlockWithPin(app, "905126")
+        // the store moves on past the copy: Bob's request accepted
+        let req = app.buttons["Requests (1)"].firstMatch
+        XCTAssertTrue(req.waitForExistence(timeout: w(20)), describe(app))
+        req.tap()
+        element(app, "conv-bob@example.net").tap()
+        tapButton(app, "requestAccept")
+        sleep(2)
+        app.terminate()
+        app = launch(extra: Self.demoChat + ["-HearthDemoChatRollback"])
+        chatTab(app)
+        let locked = element(app, "chatLocked"), tampered = element(app, "chatTampered")
+        if !tampered.waitForExistence(timeout: w(10)) && locked.exists {
+            typeInto(app, "unlock-pin", "905126", secure: true)
+            tapButton(app, "chatUnlock")
+        }
+        if !tampered.waitForExistence(timeout: w(20)) { shot("fail-97") }
+        XCTAssertTrue(tampered.exists, "the older copy refused\n\(describe(app))")
+        shot("97-tampered")
+        tapButton(app, "chatSetUpAgainTampered")
+        XCTAssertTrue(element(app, "chatSetupIntro").waitForExistence(timeout: w(20)))
+    }
+
     // MARK: live (a real realm; the operator's script runs the other side between the steps)
 
     var chatPin: String? { env["HEARTH_CHAT_PIN"].flatMap { $0.isEmpty ? nil : $0 } }
@@ -451,5 +538,80 @@ extension HearthUITests {
         XCTAssertFalse(shownCI(app, "still listed", timeout: 2), "the realm answered: nothing pending")
         chatSetUpWithPin(app, chatPin!, daily: true)
         shot("94-live-set-up-again")
+    }
+
+    /// The authenticator code of the throwaway account (RFC 6238, SHA-1, 30 s, six digits) from the base32 secret in
+    /// `HEARTH_CHAT_TOTP_FILE` (0600 on the Mac; never printed).
+    func totp() -> String? {
+        guard let p = env["HEARTH_CHAT_TOTP_FILE"], let raw = try? String(contentsOfFile: p, encoding: .utf8) else { return nil }
+        let alphabet = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567")
+        var bits = 0, value = 0
+        var key = [UInt8]()
+        for ch in raw.uppercased() where ch != "=" && !ch.isWhitespace {
+            guard let i = alphabet.firstIndex(of: ch) else { return nil }
+            value = (value << 5) | i; bits += 5
+            if bits >= 8 { key.append(UInt8((value >> (bits - 8)) & 0xff)); bits -= 8 }
+        }
+        var counter = UInt64(Date().timeIntervalSince1970 / 30).bigEndian
+        let msg = Data(bytes: &counter, count: 8)
+        let mac = Array(HMAC<Insecure.SHA1>.authenticationCode(for: msg, using: SymmetricKey(data: Data(key))))
+        let o = Int(mac[mac.count - 1] & 0x0f)
+        let n = (UInt32(mac[o] & 0x7f) << 24) | (UInt32(mac[o + 1]) << 16) | (UInt32(mac[o + 2]) << 8) | UInt32(mac[o + 3])
+        return String(format: "%06u", n % 1_000_000)
+    }
+
+    /// Live, 0.13.1: the account has a second factor now; Forget and set chat up again: the realm asks for a code,
+    /// the authenticator's code confirms the new identity.
+    func test98_liveIdentityCode() throws {
+        guard env["HEARTH_CHAT_TOTP_FILE"] != nil else { throw XCTSkip("no second factor configured") }
+        let app = try liveChat()
+        unlockWithPin(app, chatPin!, mustAsk: false)
+        tapButton(app, "chatSettings")
+        tapButton(app, "chatForget")
+        let forget = app.buttons["Forget"].firstMatch
+        XCTAssertTrue(forget.waitForExistence(timeout: w(5)))
+        forget.tap()
+        XCTAssertTrue(element(app, "chatSetupIntro").waitForExistence(timeout: w(20)), describe(app))
+        chatSetUpPinUntilCode(app, chatPin!)
+        XCTAssertTrue(element(app, "chatCode").waitForExistence(timeout: w(30)), "the realm asked for a code\n\(describe(app))")
+        print("LIVE-CHAT identity replacement asked for a code: \(element(app, "chatCodeWords").label.prefix(60))")
+        typeInto(app, "chatCode", "000000")
+        tapButton(app, "chatCodeGo")
+        XCTAssertTrue(shownCI(app, "That code is not right", timeout: 15), describe(app))
+        // a fresh code (wait for a new 30-second step so the code was never used)
+        let step = Int(Date().timeIntervalSince1970) % 30
+        if step > 25 { sleep(UInt32(31 - step)) }
+        typeInto(app, "chatCode", totp() ?? "")
+        tapButton(app, "chatCodeGo")
+        XCTAssertTrue(element(app, "chatList").waitForExistence(timeout: w(30)), "the identity published with the code\n\(describe(app))")
+        print("LIVE-CHAT identity replacement confirmed with the authenticator code")
+        shot("98-live-code")
+    }
+
+    func chatSetUpPinUntilCode(_ app: XCUIApplication, _ pin: String) {
+        typeInto(app, "setup-pin", pin, secure: true)
+        tapButton(app, "chatSetupGo")
+        typeInto(app, "confirm-pin", pin, secure: true)
+        let picker = element(app, "chatSetupWindow")
+        for _ in 0..<4 where !picker.exists || !picker.isHittable { app.swipeUp() }
+        picker.tap()
+        let day = app.buttons["Once a day"].firstMatch
+        if day.waitForExistence(timeout: w(5)) { day.tap() }
+        tapSwitch(app, "chatSetupAck")
+        if app.switches["chatSetupAckOther"].exists || element(app, "chatSetupAckOther").exists { tapSwitch(app, "chatSetupAckOther") }
+        tapButton(app, "chatSetupGo")
+    }
+
+    /// Live, 0.13.1: the peer took this phone out of a conversation and added it back: "added back" (the phone saw
+    /// the removal, so nothing needs confirming).
+    func test99_liveAddedBack() throws {
+        let app = try liveChat()
+        unlockWithPin(app, chatPin!, mustAsk: false)
+        let row = element(app, "conv-\(chatPeer!)")
+        XCTAssertTrue(row.waitForExistence(timeout: w(30)), describe(app))
+        row.tap()
+        XCTAssertTrue(shownCI(app, "You were added back to this conversation", timeout: 60), describe(app))
+        print("LIVE-CHAT added back: offer shown = \(element(app, "offerWords").exists)")
+        shot("99-live-added-back")
     }
 }

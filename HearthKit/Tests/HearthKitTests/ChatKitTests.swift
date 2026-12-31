@@ -615,3 +615,32 @@ final class ChatReviewTests: XCTestCase {
         XCTAssertEqual(ChatDeviceLabel.suggested(isPad: true), "iPad")
     }
 }
+
+// MARK: hearthd 0.144.0's refusals (the relay's real answer shapes, docs/chat.md)
+
+final class ChatRelayWordsTests: XCTestCase {
+    func err(_ status: Int, _ body: String) -> APIError { APIError.from(status: status, body: Data(body.utf8)) }
+
+    func testTheIdentityCodeAnswer() {
+        let e = err(403, #"{"error":"replacing the chat identity needs a second-factor code","reason":"missing","needs":"code"}"#)
+        XCTAssertTrue(RelayWords.needsCode(e))
+        XCTAssertEqual(RelayWords.codeReason(e), "missing")
+        XCTAssertTrue(RelayWords.codeWords("missing").contains("authenticator app"))
+        XCTAssertTrue(RelayWords.codeWords("wrong").hasPrefix("That code is not right."))
+        XCTAssertTrue(RelayWords.codeWords("reused").contains("used already"))
+        XCTAssertTrue(RelayWords.codeWords("expired").contains("expired"))
+        XCTAssertFalse(RelayWords.needsCode(err(403, #"{"error":"not a device of this account"}"#)), "another 403 is no code question")
+    }
+
+    func testWaitsAndSizes() {
+        let limited = err(429, #"{"error":"a new chat identity once an hour","retry_after":1800}"#)
+        XCTAssertEqual(RelayWords.retryAfter(limited), 1800)
+        XCTAssertEqual(RelayWords.identityReplaceLimited(limited), "Setting chat up again (a new chat identity) is limited to once an hour on an account without a second factor. Try again in 30 minutes.")
+        let quota = err(429, #"{"error":"your messages waiting for their recipients take 64 MB, the most the realm keeps","retry_after":60}"#)
+        XCTAssertEqual(RelayWords.say(quota), "your messages waiting for their recipients take 64 MB, the most the realm keeps. Try again in 1 minute.")
+        XCTAssertEqual(RelayWords.say(err(429, #"{"error":"too many messages"}"#)), "too many messages. Try again in a moment.")
+        XCTAssertEqual(RelayWords.say(err(413, #"{"error":"too large"}"#)), "This message is too large to send (the realm takes 256 KiB at most).")
+        XCTAssertEqual(RelayWords.wait(90), "in 2 minutes")
+        XCTAssertEqual(RelayWords.wait(7200), "in 2 hours")
+    }
+}

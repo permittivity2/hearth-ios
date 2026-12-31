@@ -160,7 +160,7 @@ final class ChatModel {
             }
             phase = .locked
         } catch {
-            phase = .failed(chatWords(error))
+            phase = phaseFor(error) ?? .failed(chatWords(error))
         }
     }
 
