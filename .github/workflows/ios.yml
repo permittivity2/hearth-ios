@@ -47,6 +47,13 @@ jobs:
           curl -sSL -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
           unzip -q /tmp/xcodegen.zip -d /tmp
           /tmp/xcodegen/bin/xcodegen generate
+      - name: The iOS 18.6 Simulator runtime (the hosted image carries iOS 26 runtimes only)
+        # Apple's CDN, no sign-in; about 8 GB. A failure leaves the next step to build for the deployment target.
+        run: |
+          if ! xcrun simctl list runtimes | grep -q "iOS 18"; then
+            time xcodebuild -downloadPlatform iOS -buildVersion 18.6 || echo "the iOS 18.6 runtime could not be downloaded"
+          fi
+          xcrun simctl list runtimes
       - name: Offline UI tests on an iOS 18 simulator (or the build for the deployment target)
         run: |
           udid=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next((x["udid"] for k,v in sorted(d.items()) if "iOS-18" in k for x in v if x["name"].startswith("iPhone")), ""))')
