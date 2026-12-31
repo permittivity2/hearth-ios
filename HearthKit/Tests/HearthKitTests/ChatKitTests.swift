@@ -566,3 +566,52 @@ final class ChatStaleTests: XCTestCase {
         XCTAssertEqual(StaleWords.skipped(inCommitBody: #"{"epoch":3}"#), [])
     }
 }
+
+// MARK: review 4 (2026-12-31): identity check, pending removals, the label
+
+final class ChatReviewTests: XCTestCase {
+    final class Answers: ChatTransport, @unchecked Sendable {
+        var status: Int
+        var calls: [String] = []
+        init(_ s: Int) { status = s }
+        func call(_ method: String, _ path: String, query: [URLQueryItem], body: String?, device: String?, timeout: TimeInterval?) async throws -> String {
+            calls.append("\(method) \(path)")
+            if status == 0 { throw APIError(status: 0, message: "no connection: offline") }
+            if status >= 300 { throw APIError(status: status, message: "the realm answered \(status)") }
+            return #"{"address":"me@example.net","identity_key":"x","device_list":"y"}"#
+        }
+    }
+
+    func testTheIdentityCheckHasThreeAnswers() async {
+        let ok = await IdentityCheck.run(relay: Answers(200), address: "me@example.net")
+        XCTAssertEqual(ok, .exists)
+        let none = await IdentityCheck.run(relay: Answers(404), address: "me@example.net")
+        XCTAssertEqual(none, .none, "only a 404 says there is none")
+        for s in [0, 500, 502, 503, 401, 403] {
+            let r = await IdentityCheck.run(relay: Answers(s), address: "me@example.net")
+            if case .unknown = r {} else { XCTFail("\(s) must be unknown, not \(r)") }
+        }
+    }
+
+    func testPendingRemovalsStayUntilTheRealmAnswers() async {
+        let a = PendingRemoval(account: "acct-1", realm: "example.net", device: "OLD1")
+        let b = PendingRemoval(account: "acct-1", realm: "example.net", device: "OLD2")
+        let c = PendingRemoval(account: "gone", realm: "example.net", device: "OLD3")
+        let offline = Answers(0)
+        var left = await PendingRemovals.retry([a, b, c]) { $0.account == "gone" ? nil : offline }
+        XCTAssertEqual(left, [a, b, c], "offline: everything waits (an account with no client too)")
+        let served = Answers(200)
+        left = await PendingRemovals.retry([a, b]) { _ in served }
+        XCTAssertEqual(left, [])
+        XCTAssertEqual(served.calls, ["DELETE /devices/OLD1", "DELETE /devices/OLD2"])
+        left = await PendingRemovals.retry([a]) { _ in Answers(404) }
+        XCTAssertEqual(left, [], "unknown to the realm: done")
+        left = await PendingRemovals.retry([a]) { _ in Answers(503) }
+        XCTAssertEqual(left, [a])
+    }
+
+    func testTheSuggestedLabelIsAKindNotAModel() {
+        XCTAssertEqual(ChatDeviceLabel.suggested(isPad: false), "iPhone")
+        XCTAssertEqual(ChatDeviceLabel.suggested(isPad: true), "iPad")
+    }
+}

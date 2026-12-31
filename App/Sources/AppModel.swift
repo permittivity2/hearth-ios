@@ -104,7 +104,7 @@ final class AppModel {
         // the copy on the device; an in-memory one when the store cannot open (it is only a copy)
         rootCache = (try? Cache()) ?? (try! Cache(inMemory: true))
         noAccountCache = rootCache.scoped("-")
-        let args = ProcessInfo.processInfo.arguments
+        let args = TestHooks.arguments
         // `-HearthDemoInvites` (the UI tests, with the demo accounts): the invite box's three calls answered by a mock,
         // everything else offline
         urlSession = args.contains("-HearthDemoSuite") ? DemoSuiteProtocol.session
@@ -122,7 +122,7 @@ final class AppModel {
             try? FileManager.default.removeItem(at: ImportLedger.defaultFolder)
             // chat of a fresh install: no store, no Keychain secret, no hint (the Simulator has no enclave key)
             try? FileManager.default.removeItem(at: ChatFiles.folder)
-            for svc in [EnclaveSecret.service, ChatHintStore.service] {
+            for svc in [EnclaveSecret.service, ChatHintStore.service, PendingRemovalStore.service] {
                 SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: svc] as CFDictionary)
             }
             UserDefaults.standard.removeObject(forKey: ChatModel.notifyKey)
@@ -130,6 +130,9 @@ final class AppModel {
         // `-HearthDemoAccounts` (the UI tests, with -HearthSimulateOffline): two attached accounts with copies of their
         // inboxes, nothing asked of a suite
         if args.contains("-HearthDemoAccounts") { DemoAccounts.seed(store: sessionStore, cache: rootCache) }
+        // `-HearthDemoChatDropSecret`: the first demo account's chat key gone from the Keychain while its store stays
+        // (a restore from a backup): chat must say it cannot be opened, never count a wrong passcode
+        if args.contains("-HearthDemoChatDropSecret") { EnclaveSecret.erase(account: DemoAccounts.first.id) }
         // `-HearthDemoAddressBook` (with the demo accounts): the first one's calendar and contacts, from its copy
         if args.contains("-HearthDemoAddressBook") { DemoAddressBook.seed(cache: rootCache) }
         // `-HearthDemoSentCopy` (with the demo accounts, offline too): the first account's copy of Sent;
@@ -246,7 +249,7 @@ final class AppModel {
         activeId = context(remembered ?? "")?.id ?? accounts.first?.id
         phase = .signedIn
         lock.lockOnColdStart()
-        if ProcessInfo.processInfo.arguments.contains("-HearthNotifyOnForeground") {
+        if TestHooks.arguments.contains("-HearthNotifyOnForeground") {
             notifyNewMail = true
             _ = await Notifier.requestPermission()
         }
@@ -255,6 +258,7 @@ final class AppModel {
             await refreshIndex(ctx)
             await flushOutbox(ctx)
         }
+        await retryChatRemovals()
         // the poll's bookmark per account: the first check only sets the cursor
         await checkMail(notifyActive: false, notifyOthers: false)
         startForegroundPoll()
@@ -622,7 +626,7 @@ final class AppModel {
         guard phase == .signedIn else { return }
         await chatModel()?.cameToForeground()
         // `-HearthNotifyOnForeground` (the UI tests): the foreground check raises the notification the background one would
-        let testNotify = ProcessInfo.processInfo.arguments.contains("-HearthNotifyOnForeground")
+        let testNotify = TestHooks.arguments.contains("-HearthNotifyOnForeground")
         await checkMail(notifyActive: testNotify, notifyOthers: true)
         await flushOutbox()
         refreshTick += 1
@@ -652,7 +656,7 @@ final class AppModel {
     func chatModel(for ctx: AccountContext) -> ChatModel? {
         if let c = chatModels[ctx.id] { return c }
         guard ctx.address != nil else { return nil }
-        let c = ChatModel(account: ctx, demo: ProcessInfo.processInfo.arguments.contains("-HearthDemoChat"))
+        let c = ChatModel(account: ctx, demo: TestHooks.arguments.contains("-HearthDemoChat"))
         c.app = self
         chatModels[ctx.id] = c
         return c
@@ -660,10 +664,22 @@ final class AppModel {
 
     func chatUnreadChanged() { chatUnread = chatModel()?.unread ?? 0 }
 
+    /// Chat devices this phone gave up while the realm could not be told (Forget offline, an erase after wrong
+    /// passcodes, an earlier install): tried again for every attached account; those of an account no longer attached
+    /// are dropped (its tokens are gone with it).
+    func retryChatRemovals() async {
+        let attached = Set(accounts.map(\.id))
+        PendingRemovalStore.replace { $0.filter { attached.contains($0.account) } }
+        for ctx in accounts where PendingRemovalStore.load().contains(where: { $0.account == ctx.id }) {
+            await chatModel(for: ctx)?.retryPendingRemovals()
+        }
+    }
+
     /// The background check of every account's chat while it is locked (it always is in the background): how many
     /// items wait, from the hint (device + cursor), with no ack and no decryption; one content-free notification
     /// ("New message") per new batch when the person turned chat notifications on.
     func checkChatLocked() async {
+        await retryChatRemovals()
         guard UserDefaults.standard.bool(forKey: ChatModel.notifyKey) else { return }
         for ctx in accounts {
             guard let hint = ChatHintStore.load(account: ctx.id) else { continue }
@@ -759,7 +775,7 @@ final class AppLock {
 
     /// `-HearthLock on|off` (the UI tests) wins over the setting for one launch.
     private let override: Bool? = {
-        let a = ProcessInfo.processInfo.arguments
+        let a = TestHooks.arguments
         guard let i = a.firstIndex(of: "-HearthLock"), i + 1 < a.count else { return nil }
         return a[i + 1] == "on"
     }()

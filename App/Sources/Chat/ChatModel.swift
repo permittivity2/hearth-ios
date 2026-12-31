@@ -77,8 +77,12 @@ final class ChatModel {
         case loading
         /// The realm has no chat relay (its index lists none, or it answers that chat is not open yet).
         case unavailable(String)
-        case setup(existingIdentity: Bool)
+        /// First use; whether the account has chat elsewhere (`.unknown`: the realm could not say -- no setup then).
+        case setup(IdentityCheck)
         case locked
+        /// The store is here but its Keychain key is gone (restored from a backup, the Keychain reset): nothing here
+        /// can be read; chat can be set up again.
+        case unreadable
         case open
         /// This phone was removed from the account's chat devices (or the relay refused it).
         case removed(String)
@@ -108,8 +112,8 @@ final class ChatModel {
         baseDomain = account.baseDomain
         self.demo = demo
         let relay = RelayTransport(client: account.api.client)
-        engine = ChatEngine(account: account.id, address: account.address ?? "", relay: relay,
-                            deviceLabel: UIDevice.current.model, demo: demo)
+        engine = ChatEngine(account: account.id, address: account.address ?? "", realm: account.baseDomain, relay: relay,
+                            deviceLabel: ChatDeviceLabel.suggested(isPad: UIDevice.current.userInterfaceIdiom == .pad), demo: demo)
         engine.onChange = { [weak self] gids, arrived in
             Task { @MainActor in await self?.changed(gids, arrived) }
         }
@@ -130,16 +134,22 @@ final class ChatModel {
         if !index.has("chat-changes") {
             phase = .unavailable(ChatView.comingWords); return
         }
+        await retryPendingRemovals()
         if engine.unlocked { await opened(); return }
         do {
             let s = try await engine.status()
             lockFacts = LockFacts(s)
             if !s.exists {
-                phase = .setup(existingIdentity: await engine.existingIdentity())
+                let check = await engine.identityCheck()
+                // a start the screen replaced (its task cancelled) says nothing: the newer start answers
+                if Task.isCancelled { return }
+                phase = .setup(check)
                 return
             }
             if s.resumable && !manualLock {
-                do { try await engine.resume(); await opened(); return } catch { /* the passcode */ }
+                do { try await engine.resume(); await opened(); return }
+                catch let e as ChatError where Self.keyGone(e) { phase = .unreadable; return }
+                catch { /* the passcode */ }
             }
             phase = .locked
         } catch {
@@ -147,14 +157,38 @@ final class ChatModel {
         }
     }
 
+    /// The core's answer when the device secret cannot be had because it is gone (not a wrong passcode).
+    static func keyGone(_ e: ChatError) -> Bool {
+        if case .Platform(let reason) = e { return reason.contains(EnclaveSecret.goneReason) }
+        return false
+    }
+
+    /// The device removals the realm has not taken yet, tried again (start, foreground, network back, background).
+    var pendingRemovals = 0
+    func retryPendingRemovals() async {
+        pendingRemovals = await engine.retryPendingRemovals()
+    }
+
+    /// "Set chat up again" from the unreadable screen.
+    func dropUnreadable() async {
+        await engine.dropUnreadableStore()
+        await retryPendingRemovals()
+        phase = .setup(await engine.identityCheck())
+    }
+
+    /// Ask again whether the account has chat elsewhere (the setup screen's "Check again").
+    func checkIdentityAgain() async {
+        phase = .setup(await engine.identityCheck())
+    }
+
     func readLockFacts() async {
         if let s = try? await engine.status() { lockFacts = LockFacts(s) }
     }
 
     /// First use: the passcode, the window, the wipe; the device registered and its identity published.
-    func create(_ entry: PasscodeEntry, window: UnlockWindowChoice, wipeAfter: Int, label: String) async throws {
+    func create(_ entry: PasscodeEntry, window: UnlockWindowChoice, wipeAfter: Int, label: String, replaceExisting: Bool) async throws {
         do {
-            try await engine.create(passcode: entry.core, window: window.core, wipeAfter: UInt32(wipeAfter), label: label)
+            try await engine.create(passcode: entry.core, window: window.core, wipeAfter: UInt32(wipeAfter), label: label, replaceExisting: replaceExisting)
         } catch let e as APIError where e.status == 503 {
             phase = .unavailable(e.message); throw e
         }
@@ -167,7 +201,11 @@ final class ChatModel {
             try await engine.unlock(entry.core)
         } catch ChatError.Wiped {
             flash = chatWords(ChatError.Wiped)
-            phase = .setup(existingIdentity: await engine.existingIdentity())
+            await retryPendingRemovals()
+            phase = .setup(await engine.identityCheck())
+            return
+        } catch let e as ChatError where Self.keyGone(e) {
+            phase = .unreadable
             return
         } catch {
             await readLockFacts()
@@ -195,6 +233,7 @@ final class ChatModel {
 
     /// Back in the foreground: within the window, open without the passcode; else the lock screen stays.
     func cameToForeground() async {
+        await retryPendingRemovals()
         if phase == .locked && !manualLock {
             await readLockFacts()
             if lockFacts.resumable {
@@ -228,8 +267,8 @@ final class ChatModel {
         live = .offline
     }
 
-    /// The network changed (NWPathMonitor): catch up and reopen at once.
-    func networkChanged() { Task { await liveConn?.wake() } }
+    /// The network changed (NWPathMonitor): catch up and reopen at once; pending device removals tried again.
+    func networkChanged() { Task { await liveConn?.wake(); await retryPendingRemovals() } }
 
     fileprivate func liveState(_ s: LivePolicy.State) { live = s }
 
@@ -262,10 +301,14 @@ final class ChatModel {
     func forget() async {
         await stopLive()
         liveConn = nil
-        await engine.forget()
+        let removedNow = await engine.forget()
         rows = []; unread = 0; manualLock = false
         app?.chatUnreadChanged()
-        phase = .setup(existingIdentity: await engine.existingIdentity())
+        await retryPendingRemovals()
+        if !removedNow && pendingRemovals > 0 {
+            flash = String(localized: "Chat on this phone was erased. The realm could not be reached, so this phone is still listed among your chat devices: it is removed as soon as the realm answers.")
+        }
+        phase = .setup(await engine.identityCheck())
     }
 
     // MARK: notifications (content-free)

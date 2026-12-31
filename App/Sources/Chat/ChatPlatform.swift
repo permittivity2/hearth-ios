@@ -16,6 +16,18 @@ import HearthChatKit
 final class EnclaveSecret: DeviceSecret, @unchecked Sendable {
     let account: String
     private let lock = NSLock()
+    private var mayCreate = false
+    /// The reason `mix` answers when the store exists but its Keychain secret does not (restored from a backup, the
+    /// Keychain reset): never a fresh secret then -- every unlock would read as a wrong passcode (review 4, 6/8).
+    static let goneReason = "this phone's key for chat is gone"
+
+    /// Only first use makes a secret: around `ChatStore.create` (after the old item, if any, was erased: a fresh
+    /// store gets a fresh secret, never one an earlier install left in the Keychain).
+    func creating<T>(_ f: () throws -> T) rethrows -> T {
+        lock.lock(); mayCreate = true; lock.unlock()
+        defer { lock.lock(); mayCreate = false; lock.unlock() }
+        return try f()
+    }
     static var service: String { AppConfig.bundleId + ".chat-secret" }
     static func keyTag(_ account: String) -> Data { Data((AppConfig.bundleId + ".chat-enclave." + account).utf8) }
 
@@ -56,6 +68,7 @@ final class EnclaveSecret: DeviceSecret, @unchecked Sendable {
             return Data(body)
         }
         guard st == errSecItemNotFound else { throw PlatformError.Failed(reason: "the Keychain answered \(st)") }
+        guard mayCreate else { throw PlatformError.Failed(reason: Self.goneReason) }
         var fresh = Data(count: 32)
         let r = fresh.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, 32, $0.baseAddress!) }
         guard r == errSecSuccess else { throw PlatformError.Failed(reason: "no random bytes") }
@@ -74,7 +87,7 @@ final class EnclaveSecret: DeviceSecret, @unchecked Sendable {
                                    kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom, kSecReturnRef as String: true]
         var ref: CFTypeRef?
         if SecItemCopyMatching(find as CFDictionary, &ref) == errSecSuccess, let k = ref { return k as! SecKey }
-        guard create else { throw PlatformError.Failed(reason: "the Secure Enclave key of chat is gone") }
+        guard create else { throw PlatformError.Failed(reason: Self.goneReason) }
         var e: Unmanaged<CFError>?
         guard let ac = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, .privateKeyUsage, &e) else {
             throw PlatformError.Failed(reason: "no access control for the enclave key")
@@ -211,5 +224,41 @@ enum ChatHintStore {
     static func remove(account: String) {
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
         SecItemDelete(q as CFDictionary)
+    }
+}
+
+/// Chat devices still to be removed from the realm (`PendingRemoval`), in a Keychain item of their own (this device
+/// only, after the first unlock), so they outlive the chat store they came from and are tried again at each start, on
+/// the way back to the foreground, when the network comes back and in the background check.
+enum PendingRemovalStore {
+    static var service: String { AppConfig.bundleId + ".chat-pending" }
+    private static let lock = NSLock()
+    private static let key = "pending"
+    static func load() -> [PendingRemoval] {
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: key,
+                                kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
+        var out: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return [] }
+        return (try? JSONDecoder().decode([PendingRemoval].self, from: d)) ?? []
+    }
+    static func save(_ list: [PendingRemoval]) {
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: key]
+        if list.isEmpty { SecItemDelete(q as CFDictionary); return }
+        guard let d = try? JSONEncoder().encode(list) else { return }
+        if SecItemUpdate(q as CFDictionary, [kSecValueData as String: d] as CFDictionary) == errSecItemNotFound {
+            var add = q
+            add[kSecValueData as String] = d
+            add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            SecItemAdd(add as CFDictionary, nil)
+        }
+    }
+    static func add(_ p: PendingRemoval) {
+        lock.lock(); defer { lock.unlock() }
+        var l = load()
+        if !l.contains(p) { l.append(p); save(l) }
+    }
+    static func replace(_ f: ([PendingRemoval]) -> [PendingRemoval]) {
+        lock.lock(); defer { lock.unlock() }
+        save(f(load()))
     }
 }

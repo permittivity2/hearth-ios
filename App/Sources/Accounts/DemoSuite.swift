@@ -45,7 +45,7 @@ final class DemoSuiteProtocol: URLProtocol, @unchecked Sendable {
         let path = url.path
         let q = Dictionary((URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
         // `-HearthDemoChat`: the chat relay in memory with Bob and Cat (DemoChat.swift)
-        if path.hasPrefix("/api/v1/chat/") && ProcessInfo.processInfo.arguments.contains("-HearthDemoChat") {
+        if path.hasPrefix("/api/v1/chat/") && TestHooks.arguments.contains("-HearthDemoChat") {
             let (s, d) = DemoChat.shared.app(method, String(path.dropFirst("/api/v1/chat".count)), query: q, body: body, device: request.value(forHTTPHeaderField: "X-Hearth-Device"))
             return reply(s, d, type: "application/json")
         }

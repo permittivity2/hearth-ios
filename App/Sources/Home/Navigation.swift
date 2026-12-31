@@ -18,7 +18,7 @@ struct NotesRoute: Equatable {
 /// 0.8.0: tabs by the model -- each chosen tab is built afresh at its root (a tap on a tab, a tap on the tab already
 /// open, or an action that switches: "Open in Drive", "Add to Notes and edit"); never a pushed screen across tabs.
 extension AppModel {
-    static let isDemo = ProcessInfo.processInfo.arguments.contains("-HearthDemoSuite")
+    static let isDemo = TestHooks.arguments.contains("-HearthDemoSuite")
 
     /// The tab `id` on screen, at its root (a route set first opens there instead).
     func choose(tab id: String) {

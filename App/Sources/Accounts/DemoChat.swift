@@ -230,9 +230,24 @@ final class DemoChat: @unchecked Sendable {
         return !((page(device, since: since, limit: 1)["items"] as? [Any]) ?? []).isEmpty
     }
 
+    /// `-HearthDemoChatIdentityDown`: the first look-up of the app's own identity answers 500 (the realm in trouble);
+    /// `-HearthDemoChatDeleteDown`: the first three device removals answer 503 (the realm unreachable).
+    private var identityDownLeft = TestHooks.arguments.contains("-HearthDemoChatIdentityDown") ? 1 : 0
+    private var deleteDownLeft = TestHooks.arguments.contains("-HearthDemoChatDeleteDown") ? 3 : 0
+    private(set) var appDeletes = 0
+
     /// The app's own call (the URL protocol): `path` under /api/v1/chat.
     func app(_ method: String, _ path: String, query: [String: String], body: Data, device: String?) -> (Int, Data) {
         let b = ((try? JSONSerialization.jsonObject(with: body)) as? [String: Any]) ?? [:]
+        let down: Int? = lock.withLock {
+            if method == "GET" && path == "/identity/\(Self.me)" && identityDownLeft > 0 { identityDownLeft -= 1; return 500 }
+            if method == "DELETE" && path.hasPrefix("/devices/") {
+                if deleteDownLeft > 0 { deleteDownLeft -= 1; return 503 }
+                appDeletes += 1
+            }
+            return nil
+        }
+        if let down { return (down, Data(#"{"error":"the realm is having trouble (made up)"}"#.utf8)) }
         if path == "/wait", let d = device {
             let timeout = Double(query["timeout"] ?? "2") ?? 2
             let end = Date().addingTimeInterval(min(timeout, 3))

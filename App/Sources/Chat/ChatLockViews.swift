@@ -127,11 +127,12 @@ struct StrengthLine: View {
 /// for it again, the wipe; then the device is registered and its identity published.
 struct ChatSetupView: View {
     let chat: ChatModel
-    let existingIdentity: Bool
+    let check: IdentityCheck
+    private var existingIdentity: Bool { check == .exists }
     @State private var setup = PasscodeSetup(kind: .pin, limits: .core)
     @State private var window: UnlockWindowChoice = .everyOpen
     @State private var wipe = 0
-    @State private var label = UIDevice.current.model
+    @State private var label = ChatDeviceLabel.suggested(isPad: UIDevice.current.userInterfaceIdiom == .pad)
     @State private var ack = false
     @State private var ackOther = false
     @State private var busy = false
@@ -141,6 +142,24 @@ struct ChatSetupView: View {
     var body: some View {
         ScrollViewReader { proxy in
         Form {
+            if case .unknown(let why) = check {
+                Section {
+                    ErrorLine(message: IdentityCheck.unknownWords)
+                        .accessibilityIdentifier("chatSetupUnknown")
+                    Text("The realm answered: \(why)").font(.footnote).foregroundStyle(Theme.secondaryText)
+                        .accessibilityIdentifier("chatSetupUnknownWhy")
+                    Text("Setting chat up here would replace a chat identity your account may have elsewhere, so it waits until the realm answers.")
+                        .font(.footnote).foregroundStyle(Theme.secondaryText)
+                    Button("Check again") { Task { await chat.checkIdentityAgain() } }
+                        .accessibilityIdentifier("chatSetupCheckAgain")
+                }
+            }
+            if chat.pendingRemovals > 0 {
+                Section {
+                    Text("A chat device of this phone from before is still listed on your account; it is removed as soon as the realm answers.")
+                        .font(.footnote).accessibilityIdentifier("chatPendingRemoval")
+                }
+            }
             Section {
                 Text("Chat is end-to-end encrypted: only the people in a conversation can read it. Nobody who runs \(chat.baseDomain), its administrators included, can.")
                 Text("This phone keeps your messages encrypted with a passcode you choose now, mixed with a key this phone holds and will not give out\(EnclaveSecret.enclave ? String(localized: " (its Secure Enclave)") : ""). Each phone or browser you use is a device of its own.")
@@ -181,8 +200,8 @@ struct ChatSetupView: View {
             // said last, beside the button: what setting up here does to the account's other chat device
             if existingIdentity {
                 Section {
-                    Text("Your account already has chat on another browser, app or phone. Linking a new device to it comes in a later version: setting up here makes a new chat identity, **your other chat devices are removed** (they get no more messages; set chat up there again to use them), and the people you chat with will see your safety number change.")
-                    Toggle("I understand", isOn: $ackOther).accessibilityIdentifier("chatSetupAckOther")
+                    Text("Your account already has chat on another browser or app. Linking a new device to it comes in a later version: setting up here makes a new chat identity, and the people you chat with will see your safety number change. Your other chat devices are removed from your account: they stop getting messages, and what they hold cannot be read here.")
+                    Toggle("I understand: start a new chat identity here", isOn: $ackOther).accessibilityIdentifier("chatSetupAckOther")
                 }
             }
             Section {
@@ -195,7 +214,7 @@ struct ChatSetupView: View {
                         if busy { Spacer(); ProgressView() }
                     }
                 }
-                .disabled(busy)
+                .disabled(busy || { if case .unknown = check { return true }; return false }())
                 .accessibilityIdentifier("chatSetupGo")
             }
         }
@@ -210,14 +229,17 @@ struct ChatSetupView: View {
         error = nil
         if setup.step == .enter { setup.next(); return }
         if !ack { error = String(localized: "Tick the box to say you understand that a forgotten passcode cannot be recovered."); return }
-        if existingIdentity && !ackOther { error = String(localized: "Tick the box about your other chat device first."); return }
+        if case .unknown = check { error = IdentityCheck.unknownWords; return }
+        if existingIdentity && !ackOther { error = String(localized: "Tick \u{201C}I understand: start a new chat identity here\u{201D} first."); return }
         setup.next()
         guard setup.step == .ready else { return }
         busy = true
         defer { busy = false }
         let entry = setup.first
         do {
-            try await chat.create(entry, window: window, wipeAfter: wipe, label: label.trimmingCharacters(in: .whitespaces).isEmpty ? UIDevice.current.model : label)
+            try await chat.create(entry, window: window, wipeAfter: wipe,
+                                  label: label.trimmingCharacters(in: .whitespaces).isEmpty ? chat.engine.deviceLabel : label,
+                                  replaceExisting: existingIdentity && ackOther)
             setup.wipe()
         } catch {
             setup.back()
@@ -302,7 +324,7 @@ struct ChatUnlockView: View {
         .confirmationDialog("Erase chat on this phone?", isPresented: $confirmErase, titleVisibility: .visible) {
             Button("Erase", role: .destructive) { Task { await chat.forget() } }
         } message: {
-            Text("Every message stored here is deleted and this phone stops being one of your chat devices. This cannot be undone.")
+            Text("Every message stored here is deleted, and this phone is removed from your chat devices -- at once, or as soon as the realm can be reached. This cannot be undone.")
         }
         .onAppear {
             entry = PasscodeEntry(kind: chat.lockFacts.kind, limits: limits)

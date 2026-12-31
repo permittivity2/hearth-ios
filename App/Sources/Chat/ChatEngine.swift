@@ -117,9 +117,14 @@ final class ChatEngine: @unchecked Sendable {
 
     /// The name this phone suggests for itself at first use ("iPhone", "iPad").
     let deviceLabel: String
+    /// The realm (its base domain), for a pending removal.
+    let realm: String
+    let secret: EnclaveSecret
 
-    init(account: String, address: String, relay: any ChatTransport, deviceLabel: String, demo: Bool = false) {
+    init(account: String, address: String, realm: String, relay: any ChatTransport, deviceLabel: String, demo: Bool = false) {
         self.account = account
+        self.realm = realm
+        self.secret = EnclaveSecret(account: account)
         self.deviceLabel = deviceLabel
         self.address = ChatRecords.normalize(address)
         self.relay = relay
@@ -142,7 +147,7 @@ final class ChatEngine: @unchecked Sendable {
     private func theStore() throws -> ChatStore {
         if let s = store { return s }
         let path = try ChatFiles.storePath(account: account)
-        let s = try ChatStore.open(path: path, secret: EnclaveSecret(account: account), boot: AppleBootId())
+        let s = try ChatStore.open(path: path, secret: secret, boot: AppleBootId())
         store = s
         return s
     }
@@ -166,16 +171,30 @@ final class ChatEngine: @unchecked Sendable {
 
     // MARK: first use
 
-    /// Whether the account has a chat identity already (another browser or app made one).
-    func existingIdentity() async -> Bool {
-        do { _ = try await relay.call("GET", "/identity/" + RelayJSON.pathComponent(address)); return true } catch { return false }
-    }
+    /// Whether the account has a chat identity already (another browser or app made one): yes, no (a 404 only), or
+    /// unknown (any other failure: first use waits).
+    func identityCheck() async -> IdentityCheck { await IdentityCheck.run(relay: relay, address: address) }
 
-    func create(passcode: Passcode, window: UnlockWindow, wipeAfter: UInt32, label: String) async throws {
+    /// First use. Asked again here, whatever the screen showed: an unknown answer stops it, an existing identity is
+    /// replaced only when the person said so (`replaceExisting`).
+    func create(passcode: Passcode, window: UnlockWindow, wipeAfter: UInt32, label: String, replaceExisting: Bool) async throws {
         try await op {
             let s = try theStore()
             if try s.exists() { throw ChatProblem("A chat store exists on this phone already.") }
-            try s.create(passcode: passcode, window: window, wipeAfter: wipeAfter)
+            switch await identityCheck() {
+            case .unknown: throw ChatProblem(IdentityCheck.unknownWords)
+            case .exists where !replaceExisting:
+                throw ChatProblem("Your account already has chat on another browser or app: tick \u{201C}I understand: start a new chat identity here\u{201D} first.")
+            default: break
+            }
+            // what an earlier install left in the Keychain (it outlives the app): its device is removed from the
+            // realm (retried until it answers), its hint goes, and the new store gets a fresh secret
+            if let old = ChatHintStore.load(account: account) {
+                PendingRemovalStore.add(PendingRemoval(account: account, realm: realm, device: old.device))
+                ChatHintStore.remove(account: account)
+            }
+            EnclaveSecret.erase(account: account)
+            try secret.creating { try s.create(passcode: passcode, window: window, wipeAfter: wipeAfter) }
             ChatFiles.protect(account: account)
             try await register(label: label)
         }
@@ -293,14 +312,28 @@ final class ChatEngine: @unchecked Sendable {
         }
     }
 
-    /// The store erased itself (wipe after N wrong passcodes): the Keychain items go, and the device leaves the account.
+    /// The store erased itself (wipe after N wrong passcodes): the Keychain items go, and the device leaves the account
+    /// (a pending removal, tried until the realm answers).
     private func wipedHere() {
         let hint = ChatHintStore.load(account: account)
         client = nil; me = nil; store = nil
         EnclaveSecret.erase(account: account)
         ChatHintStore.remove(account: account)
-        if let d = hint?.device { let r = relay; Task { _ = try? await r.call("DELETE", "/devices/\(d)") } }
+        if let d = hint?.device { PendingRemovalStore.add(PendingRemoval(account: account, realm: realm, device: d)) }
     }
+
+    /// The pending removals of this account, tried now (answers how many are left).
+    @discardableResult
+    func retryPendingRemovals() async -> Int {
+        let mine = PendingRemovalStore.load().filter { $0.account == account }
+        guard !mine.isEmpty else { return 0 }
+        let r = relay
+        let left = await PendingRemovals.retry(mine) { _ in r }
+        PendingRemovalStore.replace { all in all.filter { $0.account != account } + left }
+        return left.count
+    }
+
+    var pendingRemovals: Int { PendingRemovalStore.load().filter { $0.account == account }.count }
 
     // MARK: delivery
 
@@ -935,15 +968,43 @@ final class ChatEngine: @unchecked Sendable {
         }
     }
 
-    /// Forget chat on this phone: the device leaves the account (the relay stops delivering to it at once), every
-    /// record here goes, the Keychain secret and the enclave key with them.
-    func forget() async {
+    /// Forget chat on this phone: every record here goes, the Keychain secret and the enclave key with them, and the
+    /// device leaves the account -- at once when the realm answers, else as a pending removal tried at each start and
+    /// when the network comes back. Answers whether the realm took it now.
+    @discardableResult
+    func forget() async -> Bool {
+        var removedNow = true
         _ = try? await op {
             let d = me?.deviceId ?? ChatHintStore.load(account: account)?.device
-            if let d { _ = try? await relay.call("DELETE", "/devices/\(d)") }
+            if let d {
+                do {
+                    _ = try await relay.call("DELETE", "/devices/\(d)")
+                } catch let e as APIError where e.status == 404 || e.status == 410 {
+                    // the realm does not know it (any more)
+                } catch {
+                    removedNow = false
+                    PendingRemovalStore.add(PendingRemoval(account: account, realm: realm, device: d))
+                }
+            }
             client = nil; me = nil; cursorValue = ""
             if let s = store { try? s.erase() } else if let s = try? theStore() { try? s.erase() }
             store = nil
+            try? FileManager.default.removeItem(atPath: (try? ChatFiles.storePath(account: account)) ?? "")
+            EnclaveSecret.erase(account: account)
+            ChatHintStore.remove(account: account)
+        }
+        onChange?([], 0)
+        return removedNow
+    }
+
+    /// The store is here but its key is gone (restored from a backup, the Keychain reset): nothing here can be read.
+    /// The file goes (its device as a pending removal), so chat can be set up again.
+    func dropUnreadableStore() async {
+        _ = try? await op {
+            if let d = ChatHintStore.load(account: account)?.device {
+                PendingRemovalStore.add(PendingRemoval(account: account, realm: realm, device: d))
+            }
+            client = nil; me = nil; cursorValue = ""; store = nil
             try? FileManager.default.removeItem(atPath: (try? ChatFiles.storePath(account: account)) ?? "")
             EnclaveSecret.erase(account: account)
             ChatHintStore.remove(account: account)

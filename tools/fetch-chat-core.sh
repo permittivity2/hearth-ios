@@ -30,9 +30,10 @@ src=${1:-}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 if [ -z "$src" ] && [ -n "$url" ]; then
+    case $url in https://*) ;; *) echo "the core's URL must be https://"; exit 1 ;; esac
     echo "downloading $zip from $url"
-    curl -fsSL -o "$tmp/$zip" "$url/$zip"
-    curl -fsSL -o "$tmp/HearthChatFFI.xcframework.zip" "$url/HearthChatFFI.xcframework.zip" || true
+    curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "$tmp/$zip" "$url/$zip"
+    curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "$tmp/HearthChatFFI.xcframework.zip" "$url/HearthChatFFI.xcframework.zip" || true
     src=$tmp
 fi
 src=${src:-$HOME/hearth-core-art/$version}

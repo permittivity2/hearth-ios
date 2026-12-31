@@ -342,7 +342,7 @@ struct MessageView: View {
     struct Prepared { let mail: PreparedMail; let allowed: Bool }
 
     /// `-HearthCountRemote` (the UI tests): the page's network requests are counted and shown under it.
-    static let countsRemote = ProcessInfo.processInfo.arguments.contains("-HearthCountRemote")
+    static let countsRemote = TestHooks.arguments.contains("-HearthCountRemote")
 
     /// An inline image's bytes by its Content-ID (mail-attachment by the part's index), kept while the message is open.
     private func inlineImage(_ cid: String, _ m: MailMessage) async -> (Data, String)? {

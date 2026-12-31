@@ -62,6 +62,7 @@ extension HearthUITests {
     /// First use with a PIN (the quickest), every open (or once a day).
     func chatSetUpWithPin(_ app: XCUIApplication, _ pin: String, daily: Bool = false) {
         XCTAssertTrue(element(app, "chatSetupIntro").waitForExistence(timeout: w(20)), "the first-use screen\n\(describe(app))")
+        if element(app, "chatSetupUnknownWhy").exists { print("SETUP-UNKNOWN \(element(app, "chatSetupUnknownWhy").label)") }
         typeInto(app, "setup-pin", pin, secure: true)
         tapButton(app, "chatSetupGo")
         typeInto(app, "confirm-pin", pin, secure: true)
@@ -281,6 +282,64 @@ extension HearthUITests {
         XCTAssertTrue(textShown(app, "You took the old devices of cat@example.net out.", timeout: 20), describe(app))
     }
 
+    // MARK: review 4 (2026-12-31)
+
+    /// The realm cannot say whether the account has chat elsewhere: first use waits ("Check again"), never sets up blind.
+    func test91_chatIdentityUnknownOffline() throws {
+        let app = launch(reset: true, extra: Self.demoChat + ["-HearthDemoChatIdentityDown"])
+        chatTab(app)
+        XCTAssertTrue(element(app, "chatSetupUnknown").waitForExistence(timeout: w(20)), describe(app))
+        XCTAssertTrue(shownCI(app, "Could not check whether chat is already set up on this account"))
+        let go = app.buttons["chatSetupGo"].firstMatch
+        for _ in 0..<6 where !go.exists { app.swipeUp() }
+        XCTAssertFalse(go.isEnabled, "no setup while the answer is unknown")
+        shot("91-unknown")
+        for _ in 0..<6 where !app.buttons["chatSetupCheckAgain"].exists { app.swipeDown() }
+        tapButton(app, "chatSetupCheckAgain")
+        XCTAssertTrue(waitGone(element(app, "chatSetupUnknown")), "the realm answered: setup may go on")
+        chatSetUpWithPin(app, "481920")
+    }
+
+    /// Forget while the realm cannot be reached: erased here, said truthfully, the removal kept and sent later.
+    func test92_chatForgetWhileRealmDownOffline() throws {
+        let app = launch(reset: true, extra: Self.demoChat + ["-HearthDemoChatDeleteDown"])
+        chatTab(app)
+        chatSetUpWithPin(app, "550913")
+        tapButton(app, "chatSettings")
+        tapButton(app, "chatForget")
+        let forget = app.buttons["Forget"].firstMatch
+        XCTAssertTrue(forget.waitForExistence(timeout: w(5)))
+        XCTAssertTrue(shownCI(app, "as soon as the realm can be reached"), "the dialog says what will happen")
+        forget.tap()
+        XCTAssertTrue(element(app, "chatSetupIntro").waitForExistence(timeout: w(20)), describe(app))
+        XCTAssertTrue(shownCI(app, "still listed among your chat devices", timeout: 10), "said plainly\n\(describe(app))")
+        shot("92-pending")
+        XCTAssertTrue(shownCI(app, "is still listed on your account", timeout: 5), "the removal waits\n\(describe(app))")
+        // the next start of the tab tries again; the realm answers now
+        tab(app, "Mail"); tab(app, "Chat")
+        let still = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", "is still listed on your account")).firstMatch
+        XCTAssertTrue(waitGone(still, timeout: 20), "the removal went through\n\(describe(app))")
+    }
+
+    /// The store is here but its Keychain key is gone (a restore): chat says it cannot be opened, offers to start
+    /// again, and the right passcode is not counted wrong.
+    func test93_chatKeyGoneOffline() throws {
+        let app = launch(reset: true, extra: Self.demoChat)
+        chatTab(app)
+        chatSetUpWithPin(app, "773018")
+        app.terminate()
+        let again = launch(extra: Self.demoChat + ["-HearthDemoChatDropSecret"])
+        chatTab(again)
+        XCTAssertTrue(element(again, "chatLocked").waitForExistence(timeout: w(20)), describe(again))
+        typeInto(again, "unlock-pin", "773018", secure: true)
+        tapButton(again, "chatUnlock")
+        XCTAssertTrue(element(again, "chatUnreadable").waitForExistence(timeout: w(20)), "not \"That is not the passcode\"\n\(describe(again))")
+        XCTAssertFalse(shownCI(again, "That is not the passcode", timeout: 1))
+        shot("93-unreadable")
+        tapButton(again, "chatSetUpAgain")
+        XCTAssertTrue(element(again, "chatSetupIntro").waitForExistence(timeout: w(20)), describe(again))
+    }
+
     // MARK: live (a real realm; the operator's script runs the other side between the steps)
 
     var chatPin: String? { env["HEARTH_CHAT_PIN"].flatMap { $0.isEmpty ? nil : $0 } }
@@ -376,5 +435,21 @@ extension HearthUITests {
         XCTAssertTrue(element(app, "chatLocked").waitForExistence(timeout: w(10)))
         unlockWithPin(app, chatPin!)
         shot("89-live-after-restart")
+    }
+
+    /// Live, review 4: Forget chat on this phone (the realm answers: the device removed at once), then set chat up
+    /// again as the same account (the existing identity's box ticked).
+    func test94_liveChatForgetAndSetUpAgain() throws {
+        let app = try liveChat()
+        unlockWithPin(app, chatPin!, mustAsk: false)
+        tapButton(app, "chatSettings")
+        tapButton(app, "chatForget")
+        let forget = app.buttons["Forget"].firstMatch
+        XCTAssertTrue(forget.waitForExistence(timeout: w(5)))
+        forget.tap()
+        XCTAssertTrue(element(app, "chatSetupIntro").waitForExistence(timeout: w(20)), describe(app))
+        XCTAssertFalse(shownCI(app, "still listed", timeout: 2), "the realm answered: nothing pending")
+        chatSetUpWithPin(app, chatPin!, daily: true)
+        shot("94-live-set-up-again")
     }
 }

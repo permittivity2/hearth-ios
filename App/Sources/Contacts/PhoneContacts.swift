@@ -20,7 +20,7 @@ struct PhoneContainer: Identifiable, Hashable, Sendable {
 /// Reads the phone's address book (CNContactStore; iOS has already merged iCloud, Google and Exchange into it), one
 /// container at a time. `-HearthDemoPhoneContacts` (the UI tests): two made-up containers, no permission asked.
 enum PhoneBook {
-    static var demo: Bool { ProcessInfo.processInfo.arguments.contains("-HearthDemoPhoneContacts") }
+    static var demo: Bool { TestHooks.arguments.contains("-HearthDemoPhoneContacts") }
 
     static func demoContainers() -> [PhoneContainer] {
         func c(_ id: String, _ g: String, _ f: String, _ e: String?, _ box: String) -> PhoneCard {

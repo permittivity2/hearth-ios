@@ -167,3 +167,62 @@ public enum StaleWords {
         (RelayJSON.object(body)["skipped_devices"] as? [String]) ?? []
     }
 }
+
+/// Whether the account has a chat identity already (`chat-identity` of its own address). Three answers, never two:
+/// only a 404 means none; any other failure is unknown, and first use must not go on then (it would replace an
+/// identity the person has elsewhere without the warning -- review 4, finding 3).
+public enum IdentityCheck: Sendable, Equatable {
+    case exists
+    case none
+    case unknown(String)
+
+    public static let unknownWords = "Could not check whether chat is already set up on this account: try again."
+
+    public static func run(relay: any ChatTransport, address: String) async -> IdentityCheck {
+        do {
+            _ = try await relay.call("GET", "/identity/" + RelayJSON.pathComponent(address))
+            return .exists
+        } catch let e as APIError where e.status == 404 {
+            return .none
+        } catch is CancellationError {
+            return .unknown("cancelled")
+        } catch {
+            return .unknown(userMessage(error))
+        }
+    }
+}
+
+/// A chat device this phone no longer holds but the realm may still list: chat forgotten (or erased after wrong
+/// passcodes, or left over from an earlier install) while the realm could not be told. Kept outside the chat store
+/// (it is erased) until `chat-device-remove` answers (review 4, findings 4 and 8).
+public struct PendingRemoval: Codable, Sendable, Equatable, Hashable {
+    public var account: String
+    public var realm: String
+    public var device: String
+    public init(account: String, realm: String, device: String) { self.account = account; self.realm = realm; self.device = device }
+}
+
+public enum PendingRemovals {
+    /// Tries each removal; answers the ones still pending. Done: the relay removed it (2xx) or does not know it (404),
+    /// or it was removed already. Anything else (offline, 5xx, a refused token) waits for the next try.
+    public static func retry(_ list: [PendingRemoval], relay: (PendingRemoval) -> (any ChatTransport)?) async -> [PendingRemoval] {
+        var left: [PendingRemoval] = []
+        for p in list {
+            guard let r = relay(p) else { left.append(p); continue }
+            do {
+                _ = try await r.call("DELETE", "/devices/\(p.device)")
+            } catch let e as APIError where e.status == 404 || e.status == 410 {
+                // gone already
+            } catch {
+                left.append(p)
+            }
+        }
+        return left
+    }
+}
+
+/// The name a chat device suggests for itself: a kind of device, never its model or the person's name (review 4,
+/// finding 11); the person may change it at first use.
+public enum ChatDeviceLabel {
+    public static func suggested(isPad: Bool) -> String { isPad ? "iPad" : "iPhone" }
+}

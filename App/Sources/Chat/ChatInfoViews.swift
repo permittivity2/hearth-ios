@@ -298,7 +298,7 @@ struct ChatSettingsView: View {
         .confirmationDialog("Forget chat on this phone?", isPresented: $confirmForget, titleVisibility: .visible) {
             Button("Forget", role: .destructive) { Task { await chat.forget(); model.chatPath = [] } }
         } message: {
-            Text("Every message stored here is deleted and this phone stops being one of your chat devices. This cannot be undone.")
+            Text("Every message stored here is deleted, and this phone is removed from your chat devices -- at once, or as soon as the realm can be reached. This cannot be undone.")
         }
     }
 

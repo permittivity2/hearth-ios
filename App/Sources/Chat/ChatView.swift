@@ -140,8 +140,20 @@ struct ChatHome: View {
                 Spacer(); ProgressView(); Spacer()
             case .unavailable(let w):
                 ChatUnavailable(words: w)
-            case .setup(let existing):
-                ChatSetupView(chat: chat, existingIdentity: existing)
+            case .setup(let check):
+                ChatSetupView(chat: chat, check: check)
+            case .unreadable:
+                VStack(spacing: 14) {
+                    Image(systemName: "key.slash").font(.system(size: 40)).foregroundStyle(Theme.danger)
+                    Text("Chat on this phone cannot be opened").font(.title3.bold()).accessibilityIdentifier("chatUnreadable")
+                    Text("This phone\u{2019}s key for chat is gone (the app was restored from a backup, or the Keychain was reset), so the messages stored here cannot be read with any passcode. Nothing was counted as a wrong passcode. You can set chat up again: you start with no history here, and the people you chat with see your safety number change.")
+                        .multilineTextAlignment(.center).foregroundStyle(Theme.secondaryText)
+                    Button("Set chat up again") { Task { await chat.dropUnreadable() } }
+                        .buttonStyle(.borderedProminent).tint(Theme.accent)
+                        .accessibilityIdentifier("chatSetUpAgain")
+                }
+                .padding(24)
+                Spacer()
             case .locked:
                 ChatUnlockView(chat: chat)
             case .open:

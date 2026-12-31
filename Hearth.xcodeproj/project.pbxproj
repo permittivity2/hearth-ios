@@ -67,6 +67,7 @@
 		C4AA918F096B1C8765E560C4 /* ContactDetail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1FB1487E9654ACEE00A5A333 /* ContactDetail.swift */; };
 		C8D1C5B3DE735F39E74EA795 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 4D691D6F8B9BE09798119578 /* Assets.xcassets */; };
 		DB2AEF9FECB9D795B565D81C /* FolderPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB93FF5EF70971F1EE6B3FDD /* FolderPicker.swift */; };
+		DE0DB50824C31E464DE56A9F /* TestHooks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13ED26B0756E01BC339DC810 /* TestHooks.swift */; };
 		DE210DA5F55A4F706BC4104D /* NotesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7876DB9DB245662DE158B90E /* NotesView.swift */; };
 		E2722A3DC992FE5D0F1B4A84 /* PhoneContacts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76F8EA2AA195389D2D52AEB8 /* PhoneContacts.swift */; };
 		EB2D412D16E20DBF14362388 /* ChatLockViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F53844B859A45F338DE6B3F /* ChatLockViews.swift */; };
@@ -93,6 +94,7 @@
 /* Begin PBXFileReference section */
 		09036014875809EF470C8D01 /* DemoChat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoChat.swift; sourceTree = "<group>"; };
 		10E7682D1E5AD9D64457775A /* V090UITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = V090UITests.swift; sourceTree = "<group>"; };
+		13ED26B0756E01BC339DC810 /* TestHooks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestHooks.swift; sourceTree = "<group>"; };
 		13F298A391F2A01810D9FD42 /* DemoSuite0100.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoSuite0100.swift; sourceTree = "<group>"; };
 		15107386D58108A068196AF2 /* V0110UITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = V0110UITests.swift; sourceTree = "<group>"; };
 		18342ABCA821A2E749981FB0 /* DemoSuite080.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoSuite080.swift; sourceTree = "<group>"; };
@@ -318,6 +320,7 @@
 				63150A10E584F749CC682869 /* AppConfig.swift */,
 				2C68B2CB734F2493522D640E /* Format.swift */,
 				C37BA733BD42384EBCE3BA10 /* InviteBoxView.swift */,
+				13ED26B0756E01BC339DC810 /* TestHooks.swift */,
 				57ABB77CC3ECEBA93287F515 /* Theme.swift */,
 			);
 			path = Common;
@@ -593,6 +596,7 @@
 				35D316DC958DB81D5C6E8C47 /* SearchView.swift in Sources */,
 				0C26085FD4CA2EB79B63FF32 /* SettingsScreens.swift in Sources */,
 				597068DD9C1EA52A5AB6856F /* SettingsView.swift in Sources */,
+				DE0DB50824C31E464DE56A9F /* TestHooks.swift in Sources */,
 				518DD81C0305672DA4623E68 /* Theme.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

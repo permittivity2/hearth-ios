@@ -100,6 +100,32 @@ identity**, and the relay still holds the account's old devices. The core's rule
   when `staleDevices` is not empty, the conversation's About offers **Remove old devices** (`removeStale(groupId:)`,
   posted like any commit). Opening About asks the people's device lists again, so a changed safety number shows.
 
+## First use, forgetting, a reinstall (review 4, 2026-12-31)
+
+- **Is chat already set up on this account?** `chat-identity` of the account's own address has three answers: yes, no
+  (a 404 only), or **unknown** (no network, a 5xx, anything else). Unknown blocks first use ("Could not check whether
+  chat is already set up on this account: try again.", Set up off, "Check again"), and the engine asks again inside
+  `create` itself: an identity the account has elsewhere is replaced only when the person ticked "I understand: start
+  a new chat identity here" -- the words the Android app uses, including that the other chat devices are removed.
+- **Forget chat on this phone** erases here at once; the device's removal (`chat-device-remove`) is sent then, and when
+  the realm cannot be reached it is kept as a **pending removal** (`PendingRemovalStore`: device id, account, realm,
+  in a Keychain item of its own, outside the erased store) and tried again at each start, when Chat opens, on the way
+  back to the foreground, when the network comes back and in the background check, until the realm answers (removed,
+  or unknown to it). The dialog says so ("at once, or as soon as the realm can be reached"); the first-use screen
+  shows while one waits. An erase after wrong passcodes does the same.
+- **A reinstall**: iOS keeps an app's Keychain items after the app is deleted, but not its store. So when a store is
+  created, the hint an earlier install left is turned into a pending removal of its device and dropped, the old secret
+  is erased and a **fresh** one made (`EnclaveSecret` makes a secret only inside `create`).
+- **A store whose key is gone** (the app restored from a backup onto this phone or another, the Keychain reset): the
+  secret is never silently made anew; the core answers `Platform` ("this phone's key for chat is gone"), which counts
+  no wrong passcode, and chat says "Chat on this phone cannot be opened" with **Set chat up again** (the file goes, its
+  device as a pending removal).
+- **The device's name** sent to the realm and the people (`chat-device-add`, the signed device list) is "iPhone" or
+  "iPad" unless the person types another at first use -- never the model.
+- **Test hooks** (`-HearthResetState`, `-HearthDemo...`, `-HearthLock ...`) are read through `TestHooks.arguments`,
+  which is empty in a Release build: the UI tests and the phone builds are Debug; a Release build compiles and sees
+  none.
+
 ## Privacy on the screen
 
 - The whole chat screen (and its sheets) is covered while the app is not active -- the app switcher's picture, a
@@ -142,6 +168,10 @@ the passcode, notifications, this account's chat devices, forget chat on this ph
   sockets: the watchdog at 60 s and no backoff after it, 4403 stops, the long-poll fallback, a wake reopening a stale
   socket), `ChatSyncTests` (the order ingest, lists, commit, ack; items seen twice; a locked store acks nothing; the
   locked background check never acks or moves the cursor and notifies once per batch), `ChatPasscodeTests`.
+- `ChatReviewTests`: the identity check's three answers (only 404 is "none"), pending removals kept until the realm
+  answers (offline and 5xx keep; 2xx and 404 drop), the suggested label. UI: test91 (the realm cannot answer: setup
+  waits, Check again), test92 (Forget while the realm is down: said plainly, the removal pending, sent at the next
+  start), test93 (the Keychain key gone: "cannot be opened", no wrong passcode counted, set up again).
 - `ChatStaleTests` (0.1.1): the cleanup hands `chat-devices` over unchanged (the relay's real shape: `devices`,
   `revoked_at`, `key_packages`, `current`), removes what the core names and never this device, a failure throws (tried
   again); the words; skipped devices to addresses.
