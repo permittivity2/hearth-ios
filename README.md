@@ -183,6 +183,20 @@ App Store build, no IPA.
   it; an older install keeps the setting its owner chose in Settings, and one that never touched it (the old
   default, on) now opens without it; test75 proves a fresh install. Parity: Hearth for Android 0.14.0 (the same
   major, 0).
+- **0.11.0**: **recipient suggestions in To, Cc and Bcc.** As you type, rows come in under the field (name, address,
+  a small icon for where it came from; "N suggestions" for VoiceOver); a tap or Return puts the address into the
+  field. One `RecipientSuggester` (`HearthKit/Sources/HearthCache/RecipientSuggester.swift`) merges and ranks, by
+  address, case aside: the suite's answer -- `mail-recipients` (its address book and the people you wrote to) when
+  the suite lists it, else `contacts-list`'s search plus the app's own copy of Sent --, the app's copy of the
+  address book, the contacts imported "On this phone only", and, when **Settings, Mail: writing, Suggest from my
+  phone's contacts** is on (off by default; iOS asks for the permission only there), the phone's own contacts read
+  live (iCloud, Google, Exchange: whatever the phone has). The order: the address or the name starting with the
+  text, then starred, then how often x how lately you wrote to them, then the phone-only ones; never the account's
+  own address, masked addresses or aliases, nor one already in the fields. Only the typed text goes to the suite
+  (150 ms after the last key, a stale question cancelled, each answer kept in memory for the session); the phone's
+  contacts are matched on the phone and never sent, logged or put in a query; offline, the device's sources only.
+  test76 (the made-up suite) and test77 (no suite) prove it on iOS 18.6 and 27.3. Parity: Hearth for Android
+  0.15.0 (the same major, 0).
 - **The connect link** `https://account.<bd>/app/connect?u=<email>` and `hearth://connect?bd=<bd>&u=<email>` fill
   the suite and the address; the address goes to the login as `login_hint`. The QR scanner (VisionKit) reads the
   same link. Typing the base domain works too. See `docs/connect-link.md`.

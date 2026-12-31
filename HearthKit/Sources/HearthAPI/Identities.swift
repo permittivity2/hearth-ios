@@ -65,11 +65,35 @@ public struct MailIdentity: Codable, Sendable, Hashable, Identifiable {
     public var patternDomain: String? { isPattern ? String(address.dropFirst(2)).lowercased() : nil }
 }
 
+/// An address with the name written beside it, when there was one.
+public struct NamedAddress: Sendable, Hashable {
+    public var name: String?
+    public var address: String
+    public init(name: String?, address: String) { self.name = name; self.address = address }
+}
+
 /// Which address a reply, a reply-all or a forward goes out from, and whether a typed one is the account's.
 public enum ReplyFrom {
     /// The bare addresses of an address header, in order: `ann@x.org`, `Ann <ann@x.org>`, `"Doe, Ann" <ann@x.org>`,
     /// `<ann@x.org>`, several separated by commas (a comma inside quotes or angle brackets is not a separator).
-    public static func addresses(in header: String?) -> [String] {
+    public static func addresses(in header: String?) -> [String] { parts(of: header).compactMap(bare) }
+
+    /// The mailboxes of an address header with their display names (`"Doe, Ann" <ann@x.org>` -> Doe, Ann +
+    /// ann@x.org; a bare address has no name).
+    public static func mailboxes(in header: String?) -> [NamedAddress] {
+        parts(of: header).compactMap { p in
+            guard let a = bare(p) else { return nil }
+            var name: String?
+            if let lt = p.lastIndex(of: "<") {
+                let n = p[..<lt].trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"'")))
+                if !n.isEmpty, n.lowercased() != a.lowercased() { name = n }
+            }
+            return NamedAddress(name: name, address: a)
+        }
+    }
+
+    /// One header split at its separators (a comma or semicolon outside quotes, angle brackets and comments).
+    static func parts(of header: String?) -> [String] {
         guard let header, !header.isEmpty else { return [] }
         var parts: [String] = [], cur = "", quoted = false, angle = 0, comment = 0
         var prev: Character = " "
@@ -83,7 +107,7 @@ public enum ReplyFrom {
             prev = ch
         }
         parts.append(cur)
-        return parts.compactMap(bare)
+        return parts
     }
 
     /// One mailbox's bare address, or nil when it holds none.

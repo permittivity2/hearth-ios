@@ -86,6 +86,8 @@ struct ComposeView: View {
     @State private var working = false
     @State private var savedNote: String?
     @State private var pickingFrom = false
+    @FocusState private var focus: ComposeFocus?
+    @State private var lookup = RecipientLookup()
 
     var body: some View {
         NavigationStack {
@@ -117,14 +119,20 @@ struct ComposeView: View {
                         .accessibilityAddTraits(.isButton)
                         .accessibilityIdentifier("composeFrom")
                     }
-                    field("To", text: $draft.to, id: "toField")
-                    field("Cc", text: $draft.cc, id: "ccField")
-                    field("Bcc", text: $draft.bcc, id: "bccField")
+                    // each field keeps its place; the suggestions come in as rows under the one being typed in
+                    field("To", text: $draft.to, id: "toField", slot: .to)
+                    suggestions(.to)
+                    field("Cc", text: $draft.cc, id: "ccField", slot: .cc)
+                    suggestions(.cc)
+                    field("Bcc", text: $draft.bcc, id: "bccField", slot: .bcc)
+                    suggestions(.bcc)
                     TextField("Subject", text: $draft.subject).accessibilityIdentifier("subjectField")
+                        .focused($focus, equals: .subject)
                 }
                 .hearthRow()
                 Section {
                     TextEditor(text: $draft.body)
+                        .focused($focus, equals: .body)
                         .frame(minHeight: 220)
                         .accessibilityLabel("Message")
                         .accessibilityIdentifier("bodyField")
@@ -191,6 +199,17 @@ struct ComposeView: View {
             .onAppear {
                 if files.isEmpty && !draft.files.isEmpty { files = draft.files; draft.files = [] }
             }
+            // another field: its own suggestions or none (the keyboard going away keeps them, so a row can be tapped)
+            .onChange(of: focus) { _, f in
+                guard let f, f != lookup.slot else { return }
+                lookup.clear()
+                if f.takesSuggestions, !RecipientField.currentToken(text(f).wrappedValue).isEmpty { lookup.update(text(f).wrappedValue, slot: f, entered: entered(f), model: model) }
+            }
+            .onChange(of: lookup.items.count) { _, n in
+                if n > 0, UIAccessibility.isVoiceOverRunning {
+                    AccessibilityNotification.Announcement(n == 1 ? String(localized: "1 suggestion") : String(localized: "\(n) suggestions")).post()
+                }
+            }
             .task {
                 // the copy (or the fallback) at once, then the suite's list
                 guard let ctx = model.active else { return }
@@ -202,12 +221,54 @@ struct ComposeView: View {
         .interactiveDismissDisabled(working)
     }
 
-    private func field(_ label: LocalizedStringKey, text: Binding<String>, id: String) -> some View {
+    private func field(_ label: LocalizedStringKey, text: Binding<String>, id: String, slot: ComposeFocus) -> some View {
         TextField(label, text: text)
             .keyboardType(.emailAddress)
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
+            .focused($focus, equals: slot)
+            .submitLabel(.next)
+            // Return takes the first suggestion (the keyboard stays in the field)
+            .onSubmit { acceptFirst(slot) }
+            .onChange(of: text.wrappedValue) { _, v in
+                if focus == slot || lookup.slot == slot { lookup.update(v, slot: slot, entered: entered(slot), model: model) }
+            }
             .accessibilityIdentifier(id)
+    }
+
+    @ViewBuilder private func suggestions(_ slot: ComposeFocus) -> some View {
+        if lookup.slot == slot, !lookup.items.isEmpty {
+            RecipientSuggestionRows(items: lookup.items, field: slot) { accept($0, slot) }
+        }
+    }
+
+    private func text(_ slot: ComposeFocus) -> Binding<String> {
+        switch slot {
+        case .cc: return $draft.cc
+        case .bcc: return $draft.bcc
+        default: return $draft.to
+        }
+    }
+
+    /// The addresses already in the three fields (the one being typed left out), never suggested again.
+    private func entered(_ slot: ComposeFocus) -> [String] {
+        [ComposeFocus.to, .cc, .bcc].flatMap { f in
+            f == slot ? RecipientField.entered(text(f).wrappedValue) : ReplyFrom.addresses(in: text(f).wrappedValue).map { $0.lowercased() }
+        }
+    }
+
+    private func accept(_ s: RecipientSuggestion, _ slot: ComposeFocus) {
+        let t = text(slot)
+        lookup.clear()
+        t.wrappedValue = RecipientField.accept(s.address, in: t.wrappedValue)
+        focus = slot
+    }
+
+    private func acceptFirst(_ slot: ComposeFocus) {
+        guard lookup.slot == slot, let first = lookup.items.first else { return }
+        accept(first, slot)
+        // Return may take the keyboard away: back into the field for the next address
+        Task { @MainActor in focus = slot }
     }
 
     private func copyIn(_ u: URL) -> URL? {

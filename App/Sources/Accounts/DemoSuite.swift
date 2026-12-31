@@ -45,6 +45,7 @@ final class DemoSuiteProtocol: URLProtocol, @unchecked Sendable {
         let path = url.path
         let q = Dictionary((URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
         let answer: (Int, Any)? = Self.lock.withLock {
+            if let r = Self.route0110(method, path, q) { return r }
             if let r = Self.route0100(method, path, q, body) { return r }
             if path.hasPrefix("/api/v1/invites") {
                 let (s, b) = DemoInvitesProtocol.answer(host: host, method: method, body: body)
