@@ -59,14 +59,14 @@ struct MainView: View {
         let moreKey = rest.contains(sel) ? "\(sel)-\(model.tabGeneration[sel, default: 0])" : "more-\(model.tabGeneration["more", default: 0])"
         return TabView(selection: moreTab) {
             ForEach(bar, id: \.self) { id in
-                Tab(TabCatalog.title(id), systemImage: TabCatalog.icon(id), value: id) { TabCatalog.view(id).id(model.tabGeneration[id, default: 0]) }
+                Tab(TabCatalog.title(id), systemImage: TabCatalog.icon(id), value: id) { TabPage(generation: model.tabGeneration[id, default: 0]) { TabCatalog.view(id) } }
                     .badge(id == "mail" ? model.mail.inboxUnread : 0)
             }
             if !rest.isEmpty {
-                Tab("More", systemImage: "ellipsis.circle", value: "more") { PadMore(pages: rest, first: rest.contains(sel) ? sel : nil).id(moreKey) }
+                Tab("More", systemImage: "ellipsis.circle", value: "more") { TabPage(generation: moreKey) { PadMore(pages: rest, first: rest.contains(sel) ? sel : nil) } }
             }
             if all.contains("search") {
-                Tab("Search", systemImage: "magnifyingglass", value: "search", role: .search) { SearchView().id(model.tabGeneration["search", default: 0]) }
+                Tab("Search", systemImage: "magnifyingglass", value: "search", role: .search) { TabPage(generation: model.tabGeneration["search", default: 0]) { SearchView() } }
             }
         }
         .tabViewStyle(.sidebarAdaptable)
@@ -85,15 +85,13 @@ struct MainView: View {
         let moreKey = rest.contains(sel) ? "\(sel)-\(model.tabGeneration[sel, default: 0])" : "more-\(model.tabGeneration["more", default: 0])"
         return TabView(selection: selection) {
             ForEach(bar, id: \.self) { id in
-                TabCatalog.view(id)
-                    .id(model.tabGeneration[id, default: 0])
+                TabPage(generation: model.tabGeneration[id, default: 0]) { TabCatalog.view(id) }
                     .tabItem { Label(TabCatalog.title(id), systemImage: TabCatalog.icon(id)) }
                     .tag(id)
                     .badge(id == "mail" ? model.mail.inboxUnread : 0)
             }
             if !rest.isEmpty {
-                PhoneMore(pages: rest)
-                    .id(moreKey)
+                TabPage(generation: moreKey) { PhoneMore(pages: rest) }
                     .tabItem { Label("More", systemImage: "ellipsis") }
                     .tag("more")
                     .badge(rest.contains("mail") ? model.mail.inboxUnread : 0)
@@ -101,6 +99,21 @@ struct MainView: View {
         }
         // a new order builds the bar afresh: iOS 26's tab bar controller kept its old order when only moved
         .id(order.joined(separator: ","))
+    }
+}
+
+/// A tab's page, built afresh when `generation` changes (every choice of the tab, `AppModel.choose`), inside a
+/// container that stays. A new identity on the tab's own root (its NavigationStack) makes iOS 18's UIKit throw
+/// "Layout requested for visible navigation bar ... when the top item belongs to a different navigation bar ...
+/// possibly from a client attempt to nest wrapped navigation controllers" (an uncaught
+/// NSInternalInconsistencyException: the app ends) the next time the tab shows -- 0.10.0 on an iPhone XR with
+/// iOS 18.7 at the second choice of any tab, Mail (open at launch) at once. So `.id` goes below the ZStack, never on
+/// a tab's root; iOS 17 and 26 are the same either way.
+struct TabPage<Generation: Hashable, Content: View>: View {
+    let generation: Generation
+    @ViewBuilder var content: Content
+    var body: some View {
+        ZStack { content.id(generation) }
     }
 }
 

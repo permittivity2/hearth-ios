@@ -70,6 +70,24 @@ extension HearthUITests {
         shot("301-drive-root-again")
     }
 
+    /// Every tab chosen twice, the one open chosen again, a page under More twice: iOS 18 ended the app (an
+    /// NSInternalInconsistencyException from UINavigationBar's layout) at the second choice of any tab while the
+    /// tab's NavigationStack itself was given a new identity (0.10.0 on an iPhone XR, iOS 18.7: Mail, open at
+    /// launch, at its first tap). Newer iOS never threw; this walk is the proof on an iOS 18 device or Simulator.
+    func test54_tabsChosenAgainOffline() throws {
+        let app = demoSuite()
+        tab(app, "Mail")
+        XCTAssertTrue(element(app, "mailList").waitForExistence(timeout: 10), describe(app))
+        for name in ["Drive", "Mail", "Search", "Mail", "Drive", "Search", "Settings", "Mail", "Settings", "Mail"] {
+            tab(app, name)
+            sleep(1)
+            XCTAssertEqual(app.state, .runningForeground, "the app ended at \(name)")
+        }
+        XCTAssertTrue(element(app, "mailList").waitForExistence(timeout: 10), describe(app))
+        XCTAssertTrue(row(app, "Quarterly numbers").waitForExistence(timeout: 10), describe(app))
+        shot("305-tabs-chosen-again")
+    }
+
     func test51_driveMoveAndCopyOffline() throws {
         let app = demoSuite()
         tab(app, "Drive")
