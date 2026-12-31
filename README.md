@@ -178,8 +178,11 @@ App Store build, no IPA.
   the first tap on Mail, the tab open at launch). Every choice of a tab builds it afresh at its root; the new
   identity sat on the tab's own NavigationStack, and iOS 18's UIKit throws "Layout requested for visible
   navigation bar ... when the top item belongs to a different navigation bar" for that (iOS 26 and later do
-  not). The identity now sits below a container that stays (`TabPage`); test54 chooses every tab twice. Parity:
-  Hearth for Android 0.14.0 (the same major, 0).
+  not). The identity now sits below a container that stays (`TabPage`); test54 chooses every tab twice. **The
+  Face ID / passcode lock is off by default** (Settings, Lock with Face ID turns it on): a new install opens without
+  it; an older install keeps the setting its owner chose in Settings, and one that never touched it (the old
+  default, on) now opens without it; test75 proves a fresh install. Parity: Hearth for Android 0.14.0 (the same
+  major, 0).
 - **The connect link** `https://account.<bd>/app/connect?u=<email>` and `hearth://connect?bd=<bd>&u=<email>` fill
   the suite and the address; the address goes to the login as `login_hint`. The QR scanner (VisionKit) reads the
   same link. Typing the base domain works too. See `docs/connect-link.md`.
@@ -305,7 +308,8 @@ Made where the plan left it open (`tracker/open/2026-12-19_feature_apple-app/pla
 - **The iPhone's mail is a stack** (INBOX first, the folders in a menu); the iPad's is a three-column split view.
   On iOS 18+ the iPad's tab bar becomes a sidebar.
 - **The lock** is `LocalAuthentication`'s `deviceOwnerAuthentication` (Face ID / Touch ID with the passcode as the
-  fallback), on by default, asked at a cold start and after five minutes away; a device with no passcode cannot lock.
+  fallback), off by default since 0.10.1 (Settings turns it on; an older install keeps what its owner chose there),
+  asked at a cold start and after five minutes away; a device with no passcode cannot lock.
 - **A forward** carries the text, not the original's attachments (save them and attach them). A draft holds text
   only (the API's rule).
 - Strings are SwiftUI's localizable literals and `String(localized:)`, with `Localizable.xcstrings` (English) as

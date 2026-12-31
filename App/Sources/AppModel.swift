@@ -638,8 +638,13 @@ enum Notifier {
     }
 }
 
-/// The lock: Face ID / Touch ID / the passcode (`LocalAuthentication`), on by default after the first sign-in, asked
-/// on a cold start and after five minutes away. A device with no passcode cannot lock; Settings says so.
+/// The lock: Face ID / Touch ID / the passcode (`LocalAuthentication`), OFF unless the person turns it on in
+/// Settings (0.10.1, Gardner: a lock by default was pointless), then asked on a cold start and after five minutes
+/// away. A device with no passcode cannot lock; Settings says so.
+///
+/// The rule for an install from before 0.10.1, where the lock was on by default: `lockEnabled` is written only by
+/// Settings' toggle (`SettingsView`), so a stored value IS the person's own choice and is kept as it is (on or off);
+/// no stored value means the old default nobody chose, and that is now off. No migration step or marker is needed.
 @MainActor
 @Observable
 final class AppLock {
@@ -655,8 +660,11 @@ final class AppLock {
         return a[i + 1] == "on"
     }()
 
+    /// Off when the person never chose (see the type's note: only Settings' toggle writes `lockEnabled`).
+    static let defaultEnabled = false
+
     var enabled: Bool {
-        get { override ?? (UserDefaults.standard.object(forKey: "lockEnabled") as? Bool ?? true) }
+        get { override ?? (UserDefaults.standard.object(forKey: "lockEnabled") as? Bool ?? Self.defaultEnabled) }
         set { UserDefaults.standard.set(newValue, forKey: "lockEnabled"); if !newValue { locked = false } }
     }
 

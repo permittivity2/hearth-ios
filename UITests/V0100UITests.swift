@@ -309,6 +309,27 @@ extension HearthUITests {
     /// Live on the suite as the signed-in account: the Amazon copy put in its INBOX by IMAP APPEND (subject below) --
     /// blocked with no request before Allow, the real header block, the source with its parts, Allow once, and
     /// Forward as attachment to the account itself.
+    /// 0.10.1: a fresh install with accounts opens straight to the mail, no lock (the lock is off until Settings turns it
+    /// on). No `-HearthLock` here: the stored setting and its default decide, as on a phone.
+    func test75_lockOffByDefaultOffline() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-HearthResetState", "-HearthSimulateOffline", "-HearthDemoAccounts"]
+        app.launch()
+        XCTAssertTrue(element(app, "mailList").waitForExistence(timeout: 30), describe(app))
+        XCTAssertFalse(app.buttons["unlockButton"].exists, describe(app))
+        tab(app, "Settings")
+        let toggle = app.switches["lockToggle"].firstMatch
+        for _ in 0..<6 where !toggle.exists { app.swipeUp(); sleep(1) }
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5), describe(app))
+        XCTAssertEqual(toggle.value as? String, "0", describe(app))
+        // a relaunch, nothing chosen: still no lock
+        app.terminate()
+        app.launchArguments = ["-HearthSimulateOffline"]
+        app.launch()
+        XCTAssertTrue(element(app, "mailList").waitForExistence(timeout: 30), describe(app))
+        XCTAssertFalse(app.buttons["unlockButton"].exists, describe(app))
+    }
+
     func test74_amazonRoundcubeWayLive() throws {
         let app = launch(extra: ["-HearthCountRemote"])
         try requireSignedIn(app)

@@ -7,7 +7,7 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var confirmSignOut = false
     @State private var notify = false
-    @State private var lockOn = true
+    @State private var lockOn = AppLock.defaultEnabled
     @State private var cleared = false
     @State private var pickingFolder = false
     @State private var folderTick = 0
@@ -122,7 +122,9 @@ struct SettingsView: View {
                 .hearthRow()
                 Section {
                     Toggle("Lock with \(model.lock.biometryName)", isOn: $lockOn)
-                        .onChange(of: lockOn) { _, v in model.lock.enabled = v }
+                        // written only when the person flips it (not when the page shows the stored value): a stored
+                        // value is their choice (`AppLock`)
+                        .onChange(of: lockOn) { _, v in if v != model.lock.enabled { model.lock.enabled = v } }
                         .accessibilityIdentifier("lockToggle")
                     if !model.lock.available {
                         Text("This device has no passcode, so the app cannot lock.").font(.footnote).foregroundStyle(Theme.secondaryText)
