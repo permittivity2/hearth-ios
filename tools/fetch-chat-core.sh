@@ -1,16 +1,17 @@
 #!/bin/sh
 # Puts hearth-chat-core's Swift package (the chat core: OpenMLS, the encrypted store; `import HearthChat`) where the
-# project expects it, Packages/HearthChat, checked against tools/chat-core.pin. The package is NOT in this public
-# repository (.gitignore): the core repository is private and its hosting is still to be decided, so every build
-# machine fetches it first.
+# project expects it, Packages/HearthChat, checked against tools/chat-core.pin. The package is not committed here
+# (.gitignore): it is downloaded from the core's public GitHub release, or taken from a local directory.
 #
 #   tools/fetch-chat-core.sh [DIR]
-#     DIR   a directory holding the release files HearthChat-swiftpm-<v>.zip (and HearthChatFFI.xcframework.zip);
-#           default ~/hearth-core-art/<version> (where they are on macmini001). With HEARTH_CHAT_CORE_URL (or url= in the
-#           pin) set and no DIR, the files are downloaded from there instead.
+#     (no DIR)  download HearthChat-swiftpm-<v>.zip and HearthChatFFI.xcframework.zip over https from url= in the pin
+#               (https://github.com/permittivity2/hearth-chat-core/releases/download/hearth-chat-v<v>), or from
+#               HEARTH_CHAT_CORE_URL when set.
+#     DIR       a local directory holding those release files instead (a build machine without the network);
+#               HEARTH_CHAT_CORE_DIR does the same.
 #
-# Every sha256 is compared with the pin: the zip, the XCFramework zip when it is there, both static libraries and the
-# bindings after unzipping. A mismatch removes what was unpacked and fails.
+# Every sha256 is compared with the pin: both zips, both static libraries and the bindings after unzipping. A mismatch
+# removes what was unpacked and fails.
 set -eu
 cd "$(dirname "$0")/.."
 pin=tools/chat-core.pin
@@ -26,18 +27,20 @@ zip=HearthChat-swiftpm-$version.zip
 
 sha() { shasum -a 256 "$1" 2>/dev/null | cut -d' ' -f1 || sha256sum "$1" | cut -d' ' -f1; }
 
-src=${1:-}
+src=${1:-${HEARTH_CHAT_CORE_DIR:-}}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-if [ -z "$src" ] && [ -n "$url" ]; then
+if [ -z "$src" ]; then
+    [ -n "$url" ] || { echo "no url= in $pin and no DIR given"; exit 1; }
     case $url in https://*) ;; *) echo "the core's URL must be https://"; exit 1 ;; esac
-    echo "downloading $zip from $url"
-    curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "$tmp/$zip" "$url/$zip"
-    curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "$tmp/HearthChatFFI.xcframework.zip" "$url/HearthChatFFI.xcframework.zip" || true
+    url=${url%/}
+    for f in "$zip" HearthChatFFI.xcframework.zip; do
+        echo "downloading $f from $url"
+        curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 -o "$tmp/$f" "$url/$f"
+    done
     src=$tmp
 fi
-src=${src:-$HOME/hearth-core-art/$version}
-[ -f "$src/$zip" ] || { echo "no $zip in $src (give the directory, or set HEARTH_CHAT_CORE_URL)"; exit 1; }
+[ -f "$src/$zip" ] || { echo "no $zip in $src"; exit 1; }
 
 got=$(sha "$src/$zip")
 [ "$got" = "$want_zip" ] || { echo "$zip: sha256 $got, the pin says $want_zip"; exit 1; }

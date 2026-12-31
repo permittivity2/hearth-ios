@@ -221,8 +221,9 @@ App Store build, no IPA.
   whole. test76-80 on iOS 18.6 and 27.3. Parity: Hearth for Android 0.16.0 (the same major, 0).
 - **0.13.0: Hearth Chat** (the Chat tab, **alpha**; `docs/chat.md`): end-to-end encrypted conversations (MLS) with
   people of the same realm, one to one or groups of up to 50, through **hearth-chat-core** (Rust, OpenMLS; the web
-  client's and hearth-cli's library) linked as a Swift package that is **not in this repository** (private; fetched by
-  `tools/fetch-chat-core.sh`, pinned by sha256 in `tools/chat-core.pin`). The realm stores only ciphertext. On the
+  client's and hearth-cli's library; public at https://github.com/permittivity2/hearth-chat-core) linked as a Swift
+  package that is not committed here (downloaded from the core's GitHub release by `tools/fetch-chat-core.sh`, pinned
+  by sha256 in `tools/chat-core.pin`). The realm stores only ciphertext. On the
   phone every message, name, reaction and the search index sit in the core's encrypted store under a data key wrapped
   by Argon2id(**the Hearth passcode**) mixed with a secret kept in the Keychain (this device only) and encrypted to a
   **Secure Enclave** key; the store is out of backups and `complete`-protected. The passcode is set at first use: a
@@ -265,12 +266,12 @@ More in `docs/architecture.md`.
 
 ## Building and running in the Simulator
 Requirements: a Mac with Xcode 26 or newer (made with Xcode 27.3) and an iOS Simulator runtime, and **the chat core**
-(0.13.0): hearth-chat-core's Swift package is not in this repository -- `tools/fetch-chat-core.sh [DIR]` puts it in
-`Packages/HearthChat` (from `~/hearth-core-art/<version>` on macmini001 by default), checked against `tools/chat-core.pin`;
-without it the build stops at `import HearthChat` (CI too, until the files are hosted: `docs/chat.md`).
+(0.13.0): hearth-chat-core's Swift package is not committed here -- `tools/fetch-chat-core.sh [DIR]` puts it in
+`Packages/HearthChat`, downloaded over https from the core's public GitHub release (or taken from DIR), checked against
+`tools/chat-core.pin`; without it the build stops at `import HearthChat` (`docs/chat.md`).
 
 ```sh
-tools/fetch-chat-core.sh                 # the chat core, sha256-checked
+tools/fetch-chat-core.sh                 # the chat core from its public release, sha256-checked
 open Hearth.xcodeproj                    # then Run on an iPhone or iPad simulator
 # or from a terminal:
 xcodebuild -project Hearth.xcodeproj -scheme Hearth \

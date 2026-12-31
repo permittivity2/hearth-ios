@@ -12,21 +12,22 @@ the API door, `api.<bd>/api/v1/chat/...`, with its own sign-in token, and holds 
 (The core's `alphaNotice()`, the same constant as the web client's and hearth-cli's, on every chat screen, with "What
 does alpha mean?" opening the web client's page, word for word: `AlphaPage` in HearthChatKit.)
 
-## Building: the core is not in this repository
+## Building: fetching the core
 
-The core's repository is private and where its release files are served is still to be decided, so the Swift package
-is fetched onto each build machine and never committed (`.gitignore`: `Packages/`):
+The core is public (https://github.com/permittivity2/hearth-chat-core, Apache-2.0 OR MIT). Its Swift package is
+downloaded from the core's GitHub release onto each build machine and never committed (`.gitignore`: `Packages/`):
 
 ```sh
-tools/fetch-chat-core.sh            # from ~/hearth-core-art/<version> (macmini001), or: tools/fetch-chat-core.sh DIR
+tools/fetch-chat-core.sh            # from the public release (url= in the pin), or: tools/fetch-chat-core.sh DIR
 xcodegen generate                   # project.yml names the local package Packages/HearthChat
 ```
 
-`tools/chat-core.pin` pins the release (0.1.2, the private release hearth-chat-v0.1.2): the sha256 of `HearthChat-swiftpm-0.1.2.zip`, the
+`tools/chat-core.pin` pins the release (0.1.2, hearth-chat-v0.1.2): the sha256 of `HearthChat-swiftpm-0.1.2.zip`, the
 XCFramework zip's SwiftPM checksum, both static libraries and the generated bindings; the script checks every one and
-refuses a mismatch. `url=` in the pin (or `HEARTH_CHAT_CORE_URL`) is the placeholder for the download once the files
-are hosted; then the project can point a `binaryTarget(url:checksum:)` at the XCFramework instead. **CI fails at
-`import HearthChat` until then** (the hosted runner has no way to the files).
+refuses a mismatch. `url=` in the pin is the release's download address
+(`https://github.com/permittivity2/hearth-chat-core/releases/download/hearth-chat-v0.1.2`, https only;
+`HEARTH_CHAT_CORE_URL` overrides it); a local directory (`DIR` or `HEARTH_CHAT_CORE_DIR`) stands in for the download on
+a machine without the network. CI fetches the same way.
 
 ## The code
 

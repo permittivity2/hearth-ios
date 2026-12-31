@@ -13,8 +13,8 @@ configFiles:
 packages:
   HearthKit:
     path: HearthKit
-  # hearth-chat-core's Swift package (the chat core), NOT in this repository: tools/fetch-chat-core.sh puts it here,
-  # checked against tools/chat-core.pin. A build without it fails at `import HearthChat` (CI until it is hosted).
+  # hearth-chat-core's Swift package (the chat core), not committed here: tools/fetch-chat-core.sh downloads it from
+  # the core's public release and checks it against tools/chat-core.pin. A build without it fails at `import HearthChat`.
   HearthChat:
     path: Packages/HearthChat
 settings:

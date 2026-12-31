@@ -1,6 +1,6 @@
 # The chat core this app is built with (hearth-chat-core's Swift package and its XCFramework), pinned by sha256.
 # tools/fetch-chat-core.sh reads these lines; a bump changes them in one commit (nothing floats).
-# Release: tag hearth-chat-v0.1.2 of permittivity2/hearth-chat-core (private release; 0.1.2 = the hardening after the
+# Release: tag hearth-chat-v0.1.2 of permittivity2/hearth-chat-core (public; 0.1.2 = the hardening after the
 # fable-1 review: session keys, rollback floor, MAC'd counters, replaced Welcomes). 0.1.1 = stale devices; 0.1.0 = CI
 # run 52993142231.
 version=0.1.2
@@ -13,6 +13,6 @@ lib_ios_arm64_sha256=30428b2d16c592faa171561dc94cc51a630e3fca3fe69288e4cf67ca1c2
 lib_ios_simulator_sha256=660d7d1cd7d7ab8ecc916a1600b6aece02d3b11cbc9a6109018a482d14009334
 # the generated Swift bindings
 bindings_sha256=9207fef6fc03851a81cf89051b42cab6f2174227c560a4008b1031d26c485e15
-# Where the release files can be downloaded from: PENDING (Gardner decides where the core's mobile artefacts are
-# served; the core repository is private, so a CI runner cannot fetch them yet). Empty: only a local directory works.
-url=
+# Where the release files are downloaded from (https only; the sha256s above are enforced either way). A local
+# directory still works: tools/fetch-chat-core.sh DIR (or HEARTH_CHAT_CORE_DIR).
+url=https://github.com/permittivity2/hearth-chat-core/releases/download/hearth-chat-v0.1.2

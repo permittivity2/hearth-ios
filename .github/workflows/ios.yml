@@ -18,14 +18,10 @@ jobs:
       - name: Unit tests (HearthKit, on the macOS host)
         working-directory: HearthKit
         run: swift test
-      - name: The chat core (hearth-chat-core's Swift package, not in this repository)
-        # tools/fetch-chat-core.sh checks every sha256 against tools/chat-core.pin. Until the core's mobile files are
-        # served from a URL a runner can reach (Gardner's decision, pending), this step fails here on purpose.
-        run: |
-          if ! tools/fetch-chat-core.sh; then
-            echo "::error::the chat core is not reachable from this runner: its hosting is pending (url= in tools/chat-core.pin)"
-            exit 1
-          fi
+      - name: The chat core (hearth-chat-core's Swift package, from its public GitHub release)
+        # tools/fetch-chat-core.sh downloads the release files over https from url= in tools/chat-core.pin and checks
+        # every sha256 against the pin; a mismatch fails the build.
+        run: tools/fetch-chat-core.sh
       - name: Regenerate the project with XcodeGen (so an older Xcode reads it)
         run: |
           curl -sSL -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
@@ -52,14 +48,10 @@ jobs:
           sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
           xcodebuild -version
           xcrun simctl list runtimes
-      - name: The chat core (hearth-chat-core's Swift package, not in this repository)
-        # tools/fetch-chat-core.sh checks every sha256 against tools/chat-core.pin. Until the core's mobile files are
-        # served from a URL a runner can reach (Gardner's decision, pending), this step fails here on purpose.
-        run: |
-          if ! tools/fetch-chat-core.sh; then
-            echo "::error::the chat core is not reachable from this runner: its hosting is pending (url= in tools/chat-core.pin)"
-            exit 1
-          fi
+      - name: The chat core (hearth-chat-core's Swift package, from its public GitHub release)
+        # tools/fetch-chat-core.sh downloads the release files over https from url= in tools/chat-core.pin and checks
+        # every sha256 against the pin; a mismatch fails the build.
+        run: tools/fetch-chat-core.sh
       - name: Regenerate the project with XcodeGen
         run: |
           curl -sSL -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
