@@ -17,9 +17,11 @@ extension HearthUITests {
         sleep(1)
     }
 
+    /// Case aside: iOS 18 shows (and reports) a plain list's section header in capitals ("1,604 IDENTITIES"), iOS 26 as
+    /// written.
     func waitLabel(_ e: XCUIElement, contains s: String, timeout: TimeInterval = 10) -> Bool {
         let end = Date().addingTimeInterval(timeout)
-        while Date() < end { if e.exists && e.label.contains(s) { return true }; usleep(300_000) }
+        while Date() < end { if e.exists && e.label.localizedCaseInsensitiveContains(s) { return true }; usleep(300_000) }
         return false
     }
 
@@ -253,6 +255,11 @@ extension HearthUITests {
         sleep(1)
         // the footer's block link, in the app
         let block = app.links["https://login.example.net/block/demotoken"].firstMatch
+        // iOS 18 draws the links of a SwiftUI Text and opens them on a tap, but does not report them to XCUITest as link
+        // elements (iOS 26 does): the footer's two links are checked from iOS 26 on (a tap on 18.6 was proven by hand)
+        if #unavailable(iOS 26.0), !block.waitForExistence(timeout: 5) {
+            XCTContext.runActivity(named: "iOS 18: links inside a Text are not link elements; footer links not tapped") { _ in }
+        } else {
         XCTAssertTrue(block.waitForExistence(timeout: 10), describe(app))
         shot("120-message-footer")
         block.tap()
@@ -270,6 +277,7 @@ extension HearthUITests {
         shot("122-footer-calendar")
         app.buttons["Done"].firstMatch.tap()
         sleep(1)
+        }
         backToList(app)
 
         // Contacts: the photo shown, taken off

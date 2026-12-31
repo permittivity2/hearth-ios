@@ -233,6 +233,23 @@ notification of a new mail and the lock. `tools/run-tests.sh` filters the passwo
 the result bundle. CI (`.github/workflows/ios.yml`) runs the unit tests and the offline UI test on a hosted macOS
 runner.
 
+**iOS 18 (the oldest iOS the app meets: Gardner's iPhone XR).** The newer Simulators hide some iOS 18 behaviour --
+0.10.0 crashed on iOS 18 at the second choice of any tab and never on iOS 26 -- so the offline UI tests run on an
+iOS 18 Simulator too. Once per Mac: the iOS 18.6 Simulator runtime (Xcode, Settings, Components, or
+`xcodebuild -downloadPlatform iOS -buildVersion 18.6`), then a device of a model that runs it:
+
+```sh
+xcrun simctl create "iPhone XR (ios18)" com.apple.CoreSimulator.SimDeviceType.iPhone-XR com.apple.CoreSimulator.SimRuntime.iOS-18-6
+tools/run-tests.sh 'platform=iOS Simulator,name=iPhone XR (ios18)' \
+  -only-testing:HearthKitTests -only-testing:HearthUITests/HearthUITests/test54_tabsChosenAgainOffline   # or CI's list
+```
+
+What iOS 18 does differently, as the tests know it: a plain list's section header is reported in capitals
+("FAVORITES", "1,604 IDENTITIES": `waitLabel` and test30 compare without case); the links inside a message's text are
+drawn and open on a tap but are not link elements to XCUITest, so test42 checks the footer's links from iOS 26 on;
+a tab's NavigationStack must never get a new identity (`TabPage`). On 2026-12-30 the whole offline list (21 UI tests
+and the 152 unit tests) passed on iOS 18.6 (iPhone XR) and the changed tests on iOS 27.3.
+
 ## Forking
 `Config/Hearth.xcconfig` holds the knobs (`docs/forking.md`):
 

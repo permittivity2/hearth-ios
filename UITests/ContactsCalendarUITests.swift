@@ -59,7 +59,8 @@ extension HearthUITests {
         let ann = element(app, "contact-Ann Other")
         if !ann.waitForExistence(timeout: 15) { shot("fail-90-contacts") }
         XCTAssertTrue(ann.exists, describe(app))
-        XCTAssertTrue(app.staticTexts["Favorites"].exists, describe(app))
+        // iOS 18 reports the section header in capitals ("FAVORITES")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Favorites'")).firstMatch.exists, describe(app))
         XCTAssertTrue(element(app, "index-S").exists, "the section index\n\(describe(app))")
         sleep(1)
         shot("90-contacts-list")
