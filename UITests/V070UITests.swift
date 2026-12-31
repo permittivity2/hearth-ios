@@ -20,7 +20,7 @@ extension HearthUITests {
     /// Case aside: iOS 18 shows (and reports) a plain list's section header in capitals ("1,604 IDENTITIES"), iOS 26 as
     /// written.
     func waitLabel(_ e: XCUIElement, contains s: String, timeout: TimeInterval = 10) -> Bool {
-        let end = Date().addingTimeInterval(timeout)
+        let end = Date().addingTimeInterval(w(timeout))
         while Date() < end { if e.exists && e.label.localizedCaseInsensitiveContains(s) { return true }; usleep(300_000) }
         return false
     }
@@ -37,7 +37,7 @@ extension HearthUITests {
 
     /// Any text on screen holding `s` (an error line's words: its own identifier is not kept on every iOS).
     func textShown(_ app: XCUIApplication, _ s: String, timeout: TimeInterval = 10) -> Bool {
-        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", s)).firstMatch.waitForExistence(timeout: timeout)
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", s)).firstMatch.waitForExistence(timeout: w(timeout))
     }
 
     func allowNotifications() {

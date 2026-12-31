@@ -18,7 +18,7 @@ extension HearthUITests {
 
     /// A field's text, compared once it settles (address fields only).
     func waitValue(_ e: XCUIElement, _ s: String, timeout: TimeInterval = 5) -> Bool {
-        let end = Date().addingTimeInterval(timeout)
+        let end = Date().addingTimeInterval(w(timeout))
         while Date() < end { if (e.value as? String) == s { return true }; usleep(200_000) }
         return false
     }

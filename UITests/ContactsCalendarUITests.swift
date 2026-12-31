@@ -8,7 +8,7 @@ extension HearthUITests {
 
     func waitGone(_ e: XCUIElement, timeout: TimeInterval = 10) -> Bool {
         let p = NSPredicate(format: "exists == false")
-        return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: p, object: e)], timeout: timeout) == .completed
+        return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: p, object: e)], timeout: w(timeout)) == .completed
     }
 
     /// Back from a pushed page (the navigation bar's first button), on an iPhone; an iPad shows the page beside the list.

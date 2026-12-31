@@ -14,6 +14,12 @@ final class HearthUITests: XCTestCase {
         return s.trimmingCharacters(in: .whitespacesAndNewlines)
     }
     var stamp: String { env["HEARTH_STAMP"] ?? String(Int(Date().timeIntervalSince1970)) }
+    /// How much longer to wait than on a Mac at the desk: `HEARTH_WAIT_SCALE` (CI sets 3 through
+    /// `TEST_RUNNER_HEARTH_WAIT_SCALE`: a hosted runner's cold Simulator is several times slower). 1 when unset, so a
+    /// local run is no slower; a test that fails stays failed, only later.
+    var waitScale: Double { max(1, Double(env["HEARTH_WAIT_SCALE"] ?? "") ?? 1) }
+    /// A timeout scaled for the machine (`waitScale`).
+    func w(_ t: TimeInterval) -> TimeInterval { t * waitScale }
 
     override func setUp() async throws { continueAfterFailure = false }
 
@@ -58,7 +64,7 @@ final class HearthUITests: XCTestCase {
         let field = app.textFields["domainField"]
         let filled = NSPredicate(format: "value == %@", "example.org")
         expectation(for: filled, evaluatedWith: field)
-        waitForExpectations(timeout: 10)
+        waitForExpectations(timeout: w(10))
         XCTAssertTrue(app.buttons["signInButton"].isEnabled)
         shot("02-connect-link-filled")
     }
@@ -949,14 +955,14 @@ final class HearthUITests: XCTestCase {
         shot("90-reply-from-masked")
         // the picker: searchable (43 addresses), a listed alias
         fromControl(app).tap()
-        XCTAssertTrue(app.buttons["fromRow-annabelle.longname@example.net"].firstMatch.waitForExistence(timeout: 10), describe(app))
+        XCTAssertTrue(app.buttons["fromRow-annabelle.longname@example.net"].firstMatch.waitForExistence(timeout: w(10)), describe(app))
         let search = app.searchFields.firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout: 5), "no search field for 43 addresses\n\(describe(app))")
+        XCTAssertTrue(search.waitForExistence(timeout: w(5)), "no search field for 43 addresses\n\(describe(app))")
         sleep(1)
         shot("91-from-picker")
         search.tap(); search.typeText("alias07")
         let a7 = app.buttons["fromRow-alias07@example.net"].firstMatch
-        XCTAssertTrue(a7.waitForExistence(timeout: 5), describe(app))
+        XCTAssertTrue(a7.waitForExistence(timeout: w(5)), describe(app))
         XCTAssertFalse(app.buttons["fromRow-alias08@example.net"].exists)
         sleep(1)
         shot("92-from-picker-search")

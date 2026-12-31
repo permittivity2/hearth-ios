@@ -24,8 +24,8 @@ extension HearthUITests {
     func settledRemoteRequests(_ app: XCUIApplication) -> Int? {
         let c = element(app, "remoteRequestCount")
         for _ in 0..<8 where !c.exists { app.swipeUp(); sleep(1) }
-        for _ in 0..<20 where remoteRequests(app) == nil { sleep(1) }
-        sleep(7)
+        for _ in 0..<Int(w(20)) where remoteRequests(app) == nil { sleep(1) }
+        sleep(UInt32(w(7)))
         return remoteRequests(app)
     }
 
