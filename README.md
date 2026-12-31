@@ -174,6 +174,12 @@ App Store build, no IPA.
   entire email** (when the suite lists `mail-raw|mail-part|mail-headers`): Headers as received or decoded
   (searchable, Copy), View source with the SHA-256 checked against the suite's `X-Hearth-Sha256` and every MIME
   part, Save as .eml, Forward as attachment. Parity: Hearth for Android 0.14.0.
+- **0.10.1**: **iOS 18 no longer ends the app at a tab's second choice** (0.10.0 on an iPhone XR with iOS 18.7:
+  the first tap on Mail, the tab open at launch). Every choice of a tab builds it afresh at its root; the new
+  identity sat on the tab's own NavigationStack, and iOS 18's UIKit throws "Layout requested for visible
+  navigation bar ... when the top item belongs to a different navigation bar" for that (iOS 26 and later do
+  not). The identity now sits below a container that stays (`TabPage`); test54 chooses every tab twice. Parity:
+  Hearth for Android 0.14.0 (the same major, 0).
 - **The connect link** `https://account.<bd>/app/connect?u=<email>` and `hearth://connect?bd=<bd>&u=<email>` fill
   the suite and the address; the address goes to the login as `login_hint`. The QR scanner (VisionKit) reads the
   same link. Typing the base domain works too. See `docs/connect-link.md`.
