@@ -31,6 +31,7 @@ extension HearthUITests {
 
     func tapButton(_ app: XCUIApplication, _ id: String, timeout: TimeInterval = 10) {
         let b = app.buttons[id].firstMatch
+        if !b.exists, app.buttons["keyboardDone"].firstMatch.exists { app.buttons["keyboardDone"].firstMatch.tap() }
         // a row of a form below the screen is not made until it is scrolled to
         if !b.waitForExistence(timeout: w(min(timeout, 3))) { for _ in 0..<6 where !b.exists { app.swipeUp() } }
         if !b.waitForExistence(timeout: w(timeout)) { shot("fail-\(id)") }
