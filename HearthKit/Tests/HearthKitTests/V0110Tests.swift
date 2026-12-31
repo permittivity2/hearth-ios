@@ -3,9 +3,8 @@ import Foundation
 @testable import HearthAPI
 @testable import HearthCache
 
-/// 0.11.0: recipient suggestions in To, Cc and Bcc -- one suggester over the suite's answer (mail-recipients, or
-/// contacts-list and the app's copy of Sent), the contacts imported into the app and, when Settings allows it, the
-/// phone's own contacts.
+/// 0.11.0/0.12.0: recipient suggestions in To, Cc and Bcc -- one suggester over the suite's answer (mail-recipients,
+/// or contacts-list and the app's copy of Sent) and the app's copy of the Hearth address book; nothing from the phone.
 struct V0110Tests {
     static let now = ISO8601DateFormatter().date(from: "2026-12-30T12:00:00Z")!
     static let ids = MailIdentities(default: "ann@example.com", ownDomain: "*@ann.example.com",
@@ -56,17 +55,17 @@ struct V0110Tests {
 
     @Test func rankingIsDeterministic() {
         let c: [RecipientCandidate] = [
-            RecipientCandidate(name: "Zed Phone", address: "zed@phone.example", source: .phone),
+            RecipientCandidate(name: "Zed Phone", address: "zed@phone.example", source: .contact),
             RecipientCandidate(name: "Al Plain", address: "al@x.org", source: .contact),
             RecipientCandidate(name: "Amy Star", address: "amy@x.org", source: .contact, starred: true),
             RecipientCandidate(name: "Abe Often", address: "abe@x.org", source: .recent, uses: 9, lastUsed: days(1)),
             RecipientCandidate(name: "Ada Once", address: "ada@x.org", source: .recent, uses: 1, lastUsed: days(300)),
-            RecipientCandidate(name: "Ann Phone", address: "ann.p@phone.example", source: .phoneLive),
+            RecipientCandidate(name: "Ann Recent", address: "ann.p@phone.example", source: .recent),
             RecipientCandidate(name: "Xavier", address: "xavier@a.org", source: .contact),   // the domain: a word
         ]
         let got = s.suggest("a", from: c).map(\.address)
-        // the address/name prefix tier: starred, then frequency x recency, then the plain ones (the phone-only last),
-        // then the word tier
+        // the address/name prefix tier: starred, then frequency x recency, then the address book before a recent
+        // one never used, then the word tier
         #expect(got == ["amy@x.org", "abe@x.org", "ada@x.org", "al@x.org", "ann.p@phone.example", "xavier@a.org"])
         // the same input in another order: the same answer
         #expect(s.suggest("a", from: c.reversed()).map(\.address) == got)
@@ -81,7 +80,7 @@ struct V0110Tests {
 
     @Test func mergedByAddressBestSourceFirst() {
         let c: [RecipientCandidate] = [
-            RecipientCandidate(name: nil, address: "BOB@x.org", source: .phone),
+            RecipientCandidate(name: nil, address: "BOB@x.org", source: .recent, uses: 1, lastUsed: days(40)),
             RecipientCandidate(name: "Bobby", address: "bob@x.org", source: .recent, uses: 3, lastUsed: days(2)),
             RecipientCandidate(name: "Bob Builder", address: "bob@X.org", source: .contact, starred: true),
         ]
@@ -89,9 +88,9 @@ struct V0110Tests {
         #expect(got.count == 1)
         #expect(got[0].name == "Bob Builder")
         #expect(got[0].source == .contact)
-        #expect(got[0].sources == [.contact, .recent, .phone])
+        #expect(got[0].sources == [.contact, .recent])
         #expect(got[0].starred && got[0].uses == 3)
-        #expect(!got[0].phoneOnly)
+        #expect(got[0].lastUsed == days(2))
     }
 
     @Test func neverTheAccountsOwnAddresses() {
@@ -110,7 +109,7 @@ struct V0110Tests {
 
     @Test func notOneAlreadyEnteredNorANonAddress() {
         let c = [RecipientCandidate(address: "bob@x.org", source: .contact), RecipientCandidate(address: "bobby@x.org", source: .contact),
-                 RecipientCandidate(name: "Bob no mail", address: "bob", source: .phone)]
+                 RecipientCandidate(name: "Bob no mail", address: "bob", source: .contact)]
         #expect(s.suggest("bob", from: c, excluding: ["BOB@x.org"]).map(\.address) == ["bobby@x.org"])
         #expect(s.suggest("", from: c).isEmpty)
         #expect(s.suggest("   ", from: c).isEmpty)
@@ -145,18 +144,16 @@ struct V0110Tests {
         let cards = [Contact(uid: "a", name: "Ann Other", emails: [ContactValue(value: "ann@o.org", type: "home"), ContactValue(value: "ann@work.org", type: "work")], starred: true)]
         let k = RecipientSuggester.candidates(cards)
         #expect(k.map(\.address) == ["ann@o.org", "ann@work.org"] && k.allSatisfy { $0.starred && $0.source == .contact })
-        let local = [LocalContact(id: "1", name: "", org: "Here Inc", emails: ["desk@here.example"]), LocalContact(id: "2", name: "No Mail")]
-        let p = RecipientSuggester.candidates(local, live: false)
-        #expect(p.count == 1 && p[0].name == "Here Inc" && p[0].source == .phone)
-        #expect(RecipientSuggester.candidates(local, live: true)[0].source == .phoneLive)
     }
 
     @Test func theSuitesAnswerDecodes() throws {
         let d = JSONDecoder(); d.keyDecodingStrategy = .convertFromSnakeCase
-        let j = #"{"items": [{"name": "Bob", "address": "bob@x.org", "source": "contact", "last_used": null, "contact_id": 12, "label": "work"}, {"name": null, "address": "c@y.org", "source": "recent", "last_used": "2026-12-29T10:00:00Z", "contact_id": null}], "total": 2, "q": "b"}"#
+        let j = #"{"items": [{"name": "Bob", "address": "bob@x.org", "source": "contact", "last_used": null, "contact_id": 12, "label": "work", "favorite": true}, {"name": null, "address": "c@y.org", "source": "recent", "last_used": "2026-12-29T10:00:00Z", "contact_id": null}], "total": 2, "q": "b"}"#
         let l = try d.decode(MailRecipientList.self, from: Data(j.utf8))
         #expect(l.items.count == 2 && l.total == 2 && l.q == "b")
-        #expect(l.items[0].contactId == "12" && l.items[0].label == "work")
+        #expect(l.items[0].contactId == "12" && l.items[0].label == "work" && l.items[0].starred)
+        #expect(!l.items[1].starred)
+        #expect(RecipientSuggester.candidates(l)[0].starred)
         #expect(l.items[1].lastUsed == "2026-12-29T10:00:00Z" && l.items[1].name == nil)
     }
 
@@ -171,6 +168,7 @@ struct V0110Tests {
         cache.put("a", "Bo", [RecipientCandidate(address: "bob@x.org", source: .contact)])
         #expect(cache.get("a", "bo")?.count == 1)
         #expect(cache.get("b", "bo") == nil)
+        #expect(cache.get("a", "bo", now: Date().addingTimeInterval(61)) == nil, "a minute at most")
         cache.clear()
         #expect(cache.get("a", "bo") == nil)
     }

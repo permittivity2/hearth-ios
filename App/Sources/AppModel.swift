@@ -62,11 +62,6 @@ final class AppModel {
     }
     /// 0.10.0: when a mail's remote content loads by itself (Settings > Mail: reading > Remote content), and whether a
     /// message opens as its HTML or its plain text (Show messages as), for every account on this device.
-    /// Settings' "Suggest from my phone's contacts" (off unless the person switches it on): the compose's suggestions
-    /// also read the phone's own contacts, live and on this phone only (`PhoneContactsLive`).
-    var suggestPhoneContacts: Bool = UserDefaults.standard.bool(forKey: PhoneContactsLive.key) {
-        didSet { UserDefaults.standard.set(suggestPhoneContacts, forKey: PhoneContactsLive.key); if !suggestPhoneContacts { PhoneContactsLive.shared.forget() } }
-    }
     var remotePolicy: RemotePolicy = RemotePolicy(stored: UserDefaults.standard.string(forKey: RemotePolicy.key)) {
         didSet { UserDefaults.standard.set(remotePolicy.rawValue, forKey: RemotePolicy.key) }
     }
@@ -111,20 +106,22 @@ final class AppModel {
         if args.contains("-HearthResetState") {
             sessionStore.removeAllAccounts()
             rootCache.clearAll()
-            for k in ["lockEnabled", "notifyNewMail", Appearance.key, SignInMode.key, Self.activeKey, SwipeAction.rightKey, SwipeAction.leftKey, RemotePolicy.key, ShowAs.key, PhoneContactsLive.key] { UserDefaults.standard.removeObject(forKey: k) }
-            remotePolicy = .default; showAs = .html; suggestPhoneContacts = false
+            for k in ["lockEnabled", "notifyNewMail", Appearance.key, SignInMode.key, Self.activeKey, SwipeAction.rightKey, SwipeAction.leftKey, RemotePolicy.key, ShowAs.key, "suggestPhoneContacts"] { UserDefaults.standard.removeObject(forKey: k) }
+            remotePolicy = .default; showAs = .html
             swipeRight = SwipeAction.defaultRight; swipeLeft = SwipeAction.defaultLeft
-            for k in UserDefaults.standard.dictionaryRepresentation().keys where k.hasPrefix("tabOrder:") || k.hasPrefix("mailFilter:") || k.hasPrefix("attachmentFolder:") || k.hasPrefix("remoteImages:") { UserDefaults.standard.removeObject(forKey: k) }
+            for k in UserDefaults.standard.dictionaryRepresentation().keys where k.hasPrefix("tabOrder:") || k.hasPrefix("mailFilter:") || k.hasPrefix("attachmentFolder:") || k.hasPrefix("remoteImages:") || k.hasPrefix("leftOnPhoneAsked:") { UserDefaults.standard.removeObject(forKey: k) }
             try? FileManager.default.removeItem(at: LocalContactsStore.defaultFolder)
+            try? FileManager.default.removeItem(at: ImportLedger.defaultFolder)
         }
         // `-HearthDemoAccounts` (the UI tests, with -HearthSimulateOffline): two attached accounts with copies of their
         // inboxes, nothing asked of a suite
         if args.contains("-HearthDemoAccounts") { DemoAccounts.seed(store: sessionStore, cache: rootCache) }
         // `-HearthDemoAddressBook` (with the demo accounts): the first one's calendar and contacts, from its copy
         if args.contains("-HearthDemoAddressBook") { DemoAddressBook.seed(cache: rootCache) }
-        // `-HearthDemoSentCopy` (with the demo accounts, offline too): the first account's copy of Sent and two contacts
-        // imported from the phone, for the compose's suggestions with no suite
+        // `-HearthDemoSentCopy` (with the demo accounts, offline too): the first account's copy of Sent;
+        // `-HearthDemoLeftOnPhone`: two cards of the retired "On this phone only" list (the one-time offer to upload them)
         if args.contains("-HearthDemoSentCopy") { DemoSuiteProtocol.seed0110(cache: rootCache.scoped(DemoAccounts.first.id), account: DemoAccounts.first.id) }
+        if args.contains("-HearthDemoLeftOnPhone") { DemoSuiteProtocol.seedLeftOnPhone(account: DemoAccounts.first.id) }
         // `-HearthDemoSuite` (with both): the 0.7.0 abilities listed too, answered by `DemoSuiteProtocol`
         if args.contains("-HearthDemoSuite") {
             let c = rootCache.scoped(DemoAccounts.first.id)
@@ -143,12 +140,12 @@ final class AppModel {
                 let newer = Set(DemoSuiteProtocol.abilities090.map(\.id))
                 i.abilities = i.abilities.filter { !newer.contains($0.id) } + DemoSuiteProtocol.abilities090
             }
-            // `-HearthDemo0110`: the compose's suggestions -- mail-recipients answered by the made-up suite, a copy of
-            // Sent and two contacts imported from the phone
+            // `-HearthDemo0110`: the compose's suggestions (mail-recipients) and the phone import (contacts-import)
+            // answered by the made-up suite
             if args.contains("-HearthDemo0110") {
                 DemoSuiteProtocol.v0110 = true
-                i.abilities = i.abilities.filter { $0.id != "mail-recipients" } + DemoSuiteProtocol.abilities0110
-                DemoSuiteProtocol.seed0110(cache: c, account: DemoAccounts.first.id)
+                let newer = Set(DemoSuiteProtocol.abilities0110.map(\.id))
+                i.abilities = i.abilities.filter { !newer.contains($0.id) } + DemoSuiteProtocol.abilities0110
             }
             c.put(Cache.indexKey, i)
             var card = c.get(ContactsQueue.cardKey("ann"), as: Contact.self)?.value
@@ -456,6 +453,7 @@ final class AppModel {
         ctx.cache.clearAll()
         TabOrder.reset(account: ctx.id)
         LocalContactsStore(account: ctx.id).removeAll()
+        ImportLedger(account: ctx.id).removeAll()
         let gone = ctx.id
         Task { await Notifier.remove(account: gone) }
         accounts.removeAll { $0.id == ctx.id }
@@ -511,6 +509,8 @@ final class AppModel {
     func refreshOutboxCount() { active?.refreshOutboxCount() }
 
     /// Every account's outbox.
+    static var addressRepairDone = Set<String>()
+
     func flushOutbox() async {
         for ctx in accounts { await flushOutbox(ctx) }
     }
@@ -520,6 +520,8 @@ final class AppModel {
         guard !ctx.flushing else { return }
         ctx.flushing = true
         defer { ctx.flushing = false }
+        // once a run: messages refused as "not an address" by an older version's lists go again, read properly
+        if Self.addressRepairDone.insert(ctx.id).inserted, ctx.cache.repairRefusedAddresses() > 0 { ctx.refreshOutboxCount() }
         let index = ctx.index
         let api = ctx.api
         let sender = OutboxSender(cache: ctx.cache) { request, files, draftUid in

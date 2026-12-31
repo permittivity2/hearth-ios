@@ -32,16 +32,17 @@ foreground, or in a background check. A refusal (4xx) is shown in the editor and
 Notifications are off until the person turns on "Notify me of new mail" in Settings (iOS asks once). The first
 check only records the cursor, so an install does not notify of old mail.
 
-## Recipient suggestions (0.11.0)
-The compose's To, Cc and Bcc suggest addresses from what is on the device at once -- the contacts imported "On this
-phone only" (`LocalContactsStore`), the copy of the suite's address book, the copy of Sent -- and from the phone's own
-contacts when Settings' "Suggest from my phone's contacts" is on (read with `CNContactStore` on the phone, held in
-memory for the session, never written to the copy, never sent, never logged). Online, the suite is asked too: only
-the typed text, 150 ms after the last key (`mail-recipients`, else `contacts-list?q=`), a stale question cancelled
-with its request, each answer kept in memory for the session (`RecipientAnswerCache`). Offline, the device's sources
-only. `RecipientSuggester` merges by address and ranks: the address or the name starting with the text, starred,
-uses x recency (half after 30 days), the phone-only ones last, then by name -- deterministic. The account's own
-address, its masked addresses (`*@<local>.<domain>`) and aliases are never offered.
+## Recipient suggestions (0.11.0; server-only since 0.12.0)
+The compose's To, Cc and Bcc suggest addresses from the suite only: at once from the app's copies of what the suite
+answered (the Hearth address book, Sent), then the suite's answer -- `mail-recipients`, else `contacts-list?q=` --
+with only the typed text sent, 150 ms after the last key, a stale question cancelled with its request, each answer
+kept in memory a minute at most (`RecipientAnswerCache`, dropped after an import). Offline, the copies only.
+`RecipientSuggester` merges by address and ranks: the address or the name starting with the text, starred
+(`favorite`), uses x recency (half after 30 days), the address book before the recent ones, then by name --
+deterministic. The account's own address, its masked addresses (`*@<local>.<domain>`) and aliases are never offered.
+The phone's own contacts reach the suggestions only by being imported into the Hearth address book (Contacts,
+"Import my phone's contacts into Hearth": a preview first, then `contacts-import` in batches, idempotent by a UID
+made from the phone's identifier, a ledger of hashes on the device so the next import sends only what changed).
 
 ## The lock
 `LocalAuthentication` with `deviceOwnerAuthentication`: Face ID or Touch ID, the passcode as the fallback. On by

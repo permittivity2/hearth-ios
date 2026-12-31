@@ -1,6 +1,6 @@
 import Foundation
 
-/// mail-recipients (the suite's own suggestions, `GET /api/v1/mail/recipients?q=&limit=`): the suite's address book and the
+/// mail-recipients (hearthd 0.138.0, `GET /api/v1/mail/recipients?q=&limit=`): the suite's address book and the
 /// people the account wrote to, for the compose's suggestions. Only what the person typed is sent.
 public struct MailRecipient: Codable, Sendable, Hashable {
     public var name: String?
@@ -21,7 +21,7 @@ public struct MailRecipient: Codable, Sendable, Hashable {
         self.contactId = contactId; self.label = label; self.uses = uses; self.starred = starred
     }
 
-    enum CodingKeys: String, CodingKey { case name, address, source, lastUsed, contactId, label, uses, count, starred }
+    enum CodingKeys: String, CodingKey { case name, address, source, lastUsed, contactId, label, uses, count, starred, favorite }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -34,7 +34,9 @@ public struct MailRecipient: Codable, Sendable, Hashable {
         else if let n = try? c.decodeIfPresent(Int64.self, forKey: .contactId) { contactId = String(n) }
         label = try? c.decodeIfPresent(String.self, forKey: .label)
         uses = (try? c.decodeIfPresent(Int.self, forKey: .uses)) ?? (try? c.decodeIfPresent(Int.self, forKey: .count))
-        starred = (try? c.decodeIfPresent(LooseBool.self, forKey: .starred))?.wrappedValue ?? false
+        // `favorite`: a starred card of the address book (hearthd 0.138.0); `starred` read too
+        starred = ((try? c.decodeIfPresent(LooseBool.self, forKey: .favorite))?.wrappedValue ?? false)
+            || ((try? c.decodeIfPresent(LooseBool.self, forKey: .starred))?.wrappedValue ?? false)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -46,7 +48,7 @@ public struct MailRecipient: Codable, Sendable, Hashable {
         try c.encodeIfPresent(contactId, forKey: .contactId)
         try c.encodeIfPresent(label, forKey: .label)
         try c.encodeIfPresent(uses, forKey: .uses)
-        try c.encode(starred, forKey: .starred)
+        try c.encode(starred, forKey: .favorite)
     }
 }
 
@@ -90,6 +92,6 @@ public enum RecipientField {
     /// The addresses already complete in the field (the one being typed left out), lower case.
     public static func entered(_ text: String) -> [String] {
         guard let last = text.lastIndex(where: { separators.contains($0) }) else { return [] }
-        return ReplyFrom.addresses(in: String(text[..<last])).map { $0.lowercased() }
+        return AddressList.parse(String(text[..<last])).addresses.map { $0.lowercased() }
     }
 }

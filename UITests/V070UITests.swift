@@ -304,25 +304,7 @@ extension HearthUITests {
         shot("124-trash-emptied")
         app.buttons["Done"].firstMatch.tap()
         sleep(1)
-
-        // the phone's own contacts: on this phone only
-        app.buttons["contactsFilterMenu"].tap()
-        app.buttons["Import from this phone"].firstMatch.tap()
-        let promise = element(app, "phoneImportPromise")
-        XCTAssertTrue(promise.waitForExistence(timeout: 10), describe(app))
-        XCTAssertEqual(promise.label, "Contacts imported here stay on this phone only. They are never sent to the server. Syncing contacts to the server will need an encrypted account.")
-        app.buttons["phoneImportButton"].tap()
-        XCTAssertTrue(waitLabel(element(app, "phoneImportResult"), contains: "2 contacts imported"), describe(app))
-        shot("125-phone-import")
-        app.buttons["Done"].firstMatch.tap()
-        sleep(1)
-        let field = app.searchFields.firstMatch
-        field.tap(); field.typeText("pat")
-        let pat = element(app, "phoneContact-Pat Phoneonly")
-        XCTAssertTrue(pat.waitForExistence(timeout: 10), describe(app))
-        pat.tap()
-        XCTAssertTrue(element(app, "phoneOnlyMarker").waitForExistence(timeout: 10), describe(app))
-        shot("126-phone-contact")
+        // the phone's contacts go into Hearth since 0.12.0: test78/test79
     }
 }
 

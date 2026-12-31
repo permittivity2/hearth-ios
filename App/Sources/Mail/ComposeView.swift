@@ -122,10 +122,13 @@ struct ComposeView: View {
                     // each field keeps its place; the suggestions come in as rows under the one being typed in
                     field("To", text: $draft.to, id: "toField", slot: .to)
                     suggestions(.to)
+                    invalidLine(.to)
                     field("Cc", text: $draft.cc, id: "ccField", slot: .cc)
                     suggestions(.cc)
+                    invalidLine(.cc)
                     field("Bcc", text: $draft.bcc, id: "bccField", slot: .bcc)
                     suggestions(.bcc)
+                    invalidLine(.bcc)
                     TextField("Subject", text: $draft.subject).accessibilityIdentifier("subjectField")
                         .focused($focus, equals: .subject)
                 }
@@ -160,7 +163,7 @@ struct ComposeView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Send") { Task { await send() } }
-                        .disabled(working || Addresses.split(draft.to).isEmpty)
+                        .disabled(working || !addressesOK)
                         .accessibilityIdentifier("sendButton")
                 }
                 if model.index.hasDrafts {
@@ -236,6 +239,23 @@ struct ComposeView: View {
             .accessibilityIdentifier(id)
     }
 
+    /// Send goes when To has an address and no line holds something that is not one.
+    private var addressesOK: Bool {
+        let to = AddressList.parse(draft.to)
+        return !to.mailboxes.isEmpty && to.invalid.isEmpty && AddressList.parse(draft.cc).invalid.isEmpty && AddressList.parse(draft.bcc).invalid.isEmpty
+    }
+
+    /// Under a line, once the keyboard has left it: what in it is not an address.
+    @ViewBuilder private func invalidLine(_ slot: ComposeFocus) -> some View {
+        let bad = AddressList.parse(text(slot).wrappedValue).invalid
+        if !bad.isEmpty && focus != slot {
+            Label(bad.count == 1 ? String(localized: "Not an address: \(bad[0])") : String(localized: "Not addresses: \(bad.joined(separator: " · "))"),
+                  systemImage: "exclamationmark.triangle")
+                .font(.footnote).foregroundStyle(Theme.danger)
+                .accessibilityIdentifier("invalid-\(slot == .to ? "to" : slot == .cc ? "cc" : "bcc")")
+        }
+    }
+
     @ViewBuilder private func suggestions(_ slot: ComposeFocus) -> some View {
         if lookup.slot == slot, !lookup.items.isEmpty {
             RecipientSuggestionRows(items: lookup.items, field: slot) { accept($0, slot) }
@@ -253,7 +273,7 @@ struct ComposeView: View {
     /// The addresses already in the three fields (the one being typed left out), never suggested again.
     private func entered(_ slot: ComposeFocus) -> [String] {
         [ComposeFocus.to, .cc, .bcc].flatMap { f in
-            f == slot ? RecipientField.entered(text(f).wrappedValue) : ReplyFrom.addresses(in: text(f).wrappedValue).map { $0.lowercased() }
+            f == slot ? RecipientField.entered(text(f).wrappedValue) : AddressList.parse(text(f).wrappedValue).addresses.map { $0.lowercased() }
         }
     }
 
@@ -281,7 +301,8 @@ struct ComposeView: View {
 
     private var request: SendMailRequest {
         // `from_chosen`: true when the person picked the From (sent as it is), false when the app only defaulted it
-        SendMailRequest(to: Addresses.split(draft.to), cc: Addresses.split(draft.cc), bcc: Addresses.split(draft.bcc),
+        // plain addresses, however the lines were typed or pasted (`Name <a@b>`, Outlook's `Gardner, Jeff <a@b>; ...`)
+        SendMailRequest(to: AddressList.parse(draft.to).addresses, cc: AddressList.parse(draft.cc).addresses, bcc: AddressList.parse(draft.bcc).addresses,
                         subject: draft.subject, text: draft.body, from: draft.from, inReplyTo: draft.inReplyTo,
                         fromChosen: draft.from == nil ? nil : draft.fromChosen)
     }

@@ -45,8 +45,11 @@ public final class OutboxMessage {
         self.tries = 0; self.refused = false
     }
 
+    /// Sent as plain addresses, whatever an older version queued (`Name <address>` as one entry, a name cut at its
+    /// comma): read again with `AddressList`.
     public var request: SendMailRequest {
-        SendMailRequest(to: to, cc: cc, bcc: bcc, subject: subject, text: text, from: from, inReplyTo: inReplyTo,
+        let fix = { (l: [String]) in l.isEmpty ? l : AddressList.normalize(l).addresses }
+        return SendMailRequest(to: fix(to), cc: fix(cc), bcc: fix(bcc), subject: subject, text: text, from: from, inReplyTo: inReplyTo,
                         fromChosen: from == nil ? nil : (fromChosen ?? false))
     }
 }
@@ -226,6 +229,22 @@ public final class Cache {
     }
 
     public func save() { try? context.save() }
+
+    /// After an update: the messages the suite refused because an entry was not an address (`'Name <a@b>' is not an
+    /// address`) have their lists read again and wait to go once more. How many.
+    @discardableResult
+    public func repairRefusedAddresses() -> Int {
+        var n = 0
+        for m in outbox() where m.refused && (m.lastError ?? "").localizedCaseInsensitiveContains("not an address") {
+            let lists = [m.to, m.cc, m.bcc].map { AddressList.normalize($0) }
+            guard lists.allSatisfy({ $0.invalid.isEmpty }), !lists[0].addresses.isEmpty else { continue }
+            m.to = lists[0].addresses; m.cc = lists[1].addresses; m.bcc = lists[2].addresses
+            m.refused = false; m.lastError = nil; m.tries = 0
+            n += 1
+        }
+        if n > 0 { save() }
+        return n
+    }
 }
 
 /// Sends what waits in the outbox, oldest first. A message the suite refuses (a 4xx) stays with the sentence and is

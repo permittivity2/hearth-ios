@@ -11,7 +11,6 @@ struct SettingsView: View {
     @State private var cleared = false
     @State private var pickingFolder = false
     @State private var folderTick = 0
-    @State private var phoneSuggestError: String?
 
     var body: some View {
         MoreAwareStack {
@@ -81,22 +80,6 @@ struct SettingsView: View {
                     .accessibilityIdentifier("showAsPicker")
                 } header: { Text("Mail: reading") } footer: {
                     Text("Remote content is a mail's pictures, styles and fonts on the internet: loading them tells the sender you opened it. Until it is allowed a message shows boxes in their place and a bar with Allow; tracking pixels never load. Contacts are asked of the suite.")
-                }
-                .hearthRow()
-                Section {
-                    Toggle("Suggest from my phone's contacts", isOn: Binding(get: { model.suggestPhoneContacts }, set: { on in
-                        phoneSuggestError = nil
-                        guard on else { model.suggestPhoneContacts = false; return }
-                        // iOS asks here, and only here
-                        Task {
-                            if await PhoneContactsLive.requestAccess() { model.suggestPhoneContacts = true }
-                            else { phoneSuggestError = String(localized: "The app may not read this phone's contacts (Settings › Privacy › Contacts).") }
-                        }
-                    }))
-                    .accessibilityIdentifier("suggestPhoneContactsToggle")
-                    if let phoneSuggestError { ErrorLine(message: phoneSuggestError) }
-                } header: { Text("Mail: writing") } footer: {
-                    Text("To, Cc and Bcc suggest addresses as you type: from your contacts, the people you wrote to and the contacts you imported from this phone. Switched on, also from this phone's own contacts (iCloud, Google, Exchange: whatever the phone has). They are read on this phone only and never sent to the server.")
                 }
                 .hearthRow()
                 Section {

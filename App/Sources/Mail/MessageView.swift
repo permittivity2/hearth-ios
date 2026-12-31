@@ -50,8 +50,11 @@ struct MessageView: View {
                         .accessibilityIdentifier("messageSubject")
                     VStack(alignment: .leading, spacing: 4) {
                         Text(m.from ?? "").font(.subheadline.weight(.semibold))
-                        if let to = m.to { Text("To \(to)").font(.caption).foregroundStyle(Theme.secondaryText) }
-                        if let cc = m.cc, !cc.isEmpty { Text("Cc \(cc)").font(.caption).foregroundStyle(Theme.secondaryText) }
+                        // the people by name, each whole (a name with a comma -- Outlook's "Gardner, Jeff" -- stays one)
+                        let to = m.recipients(\.toList, \.to), cc = m.recipients(\.ccList, \.cc)
+                        if !to.isEmpty { Text("To \(people(to))").font(.caption).foregroundStyle(Theme.secondaryText).accessibilityIdentifier("messageTo") }
+                        else if let raw = m.to, !raw.isEmpty { Text("To \(raw)").font(.caption).foregroundStyle(Theme.secondaryText) }
+                        if !cc.isEmpty { Text("Cc \(people(cc))").font(.caption).foregroundStyle(Theme.secondaryText).accessibilityIdentifier("messageCc") }
                         Text(HearthDate.long(m.date)).font(.caption).foregroundStyle(Theme.secondaryText)
                         // Roundcube's links under the sender: Details, Headers, Plain text / HTML
                         HStack(spacing: 18) {
@@ -177,6 +180,11 @@ struct MessageView: View {
 
     /// A tapped link: the current account's suite in the app (the block link with block-address, add to calendar with
     /// the calendar, any other page of it in the app's web sheet), a mail address in a new message, the rest the browser.
+    /// "Ann Other <ann@x.org>; Gardner, Jeff <a@b.org>": semicolons between people, so a comma in a name reads as one.
+    private func people(_ list: [NamedAddress]) -> String {
+        list.map { p in p.name.map { "\($0) <\(p.address)>" } ?? p.address }.joined(separator: "; ")
+    }
+
     private func handle(_ url: URL, in m: MailMessage) -> OpenURLAction.Result {
         switch FooterLink.classify(url, baseDomain: model.baseDomain) {
         case .block: footer = FooterSheet(kind: .block, url: url, message: m)

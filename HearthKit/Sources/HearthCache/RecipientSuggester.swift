@@ -1,22 +1,16 @@
 import Foundation
 import HearthAPI
 
-/// Where a suggested address comes from (the small icon beside it). Listed best first: an address known in several
-/// places shows the first one it has.
+/// Where a suggested address comes from (the small icon beside it): every suggestion comes from the suite (or the
+/// app's copy of what the suite answered). Listed best first: an address known in both shows the first.
 public enum RecipientSource: String, Codable, Sendable, Hashable, CaseIterable, Comparable {
     /// The suite's address book (mail-recipients' `contact`, contacts-list, or the app's copy of the address book).
     case contact
     /// Someone the account wrote to (mail-recipients' `recent`, or the app's own copy of Sent).
     case recent
-    /// A contact imported into the app ("On this phone only").
-    case phone
-    /// The phone's own contacts, read live when Settings allows it (on this phone only).
-    case phoneLive
 
     var rank: Int { Self.allCases.firstIndex(of: self) ?? 0 }
     public static func < (a: Self, b: Self) -> Bool { a.rank < b.rank }
-    /// A source that never leaves the device.
-    public var isPhone: Bool { self == .phone || self == .phoneLive }
 }
 
 /// One address a source offers, before merging.
@@ -52,17 +46,14 @@ public struct RecipientSuggestion: Sendable, Hashable, Identifiable {
     /// the address does, 2 the text (two letters or more) is somewhere in it.
     public var match: Int
     public var id: String { address.lowercased() }
-    /// Known only from the phone (imported or live).
-    public var phoneOnly: Bool { sources.allSatisfy(\.isPhone) }
     /// The name when there is one, else the address.
     public var title: String { (name?.isEmpty == false ? name : nil) ?? address }
 }
 
-/// Merges the sources' candidates into one ranked list for the text being typed. Everything happens on the device;
-/// nothing here sends or logs anything.
+/// Merges the suite's candidates into one ranked list for the text being typed. Nothing here sends or logs anything.
 ///
 /// The order is deterministic: the match (the address or the name starting with the text first), then starred, then
-/// frequency x recency, then the phone-only ones, then the name and the address. The account's own addresses (its
+/// frequency x recency, then the address book before the recent ones, then the name and the address. The account's own addresses (its
 /// address, its masked addresses at `<local>.<domain>`, its aliases) are never offered, nor one already in the fields.
 public struct RecipientSuggester: Sendable {
     public var identities: MailIdentities?
@@ -150,7 +141,7 @@ public struct RecipientSuggester: Sendable {
             if a.starred != b.starred { return a.starred }
             let sa = score(uses: a.uses, lastUsed: a.lastUsed), sb = score(uses: b.uses, lastUsed: b.lastUsed)
             if sa != sb { return sa > sb }
-            if a.phoneOnly != b.phoneOnly { return !a.phoneOnly }
+            if a.source != b.source { return a.source < b.source }
             let ta = Self.fold(a.title), tb = Self.fold(b.title)
             if ta != tb { return ta < tb }
             return a.id < b.id
@@ -174,13 +165,6 @@ extension RecipientSuggester {
     public static func candidates(_ contacts: [Contact]) -> [RecipientCandidate] {
         contacts.flatMap { c in
             c.allEmails.map { RecipientCandidate(name: c.name ?? c.org, address: $0.value, source: .contact, starred: c.starred, label: $0.label ?? $0.type) }
-        }
-    }
-
-    /// Contacts of the phone (imported into the app, or read live): never sent anywhere.
-    public static func candidates(_ local: [LocalContact], live: Bool) -> [RecipientCandidate] {
-        local.flatMap { c in
-            c.emails.map { RecipientCandidate(name: c.name.isEmpty ? c.org : c.name, address: $0, source: live ? .phoneLive : .phone) }
         }
     }
 
@@ -223,21 +207,28 @@ extension RecipientSuggester {
     }
 }
 
-/// The suite's answers for the session, per account and typed text, so the same letters are not asked twice. Held in
-/// memory only: never written to the device's copy.
+/// The suite's answers for the session, per account and typed text, so the same letters are not asked twice within a
+/// minute (the suite itself reads its sources once a minute). Held in memory only: never written to the device's copy.
+/// Cleared when the address book changes from the app (an import).
 public final class RecipientAnswerCache: @unchecked Sendable {
     private let lock = NSLock()
-    private var answers: [String: [RecipientCandidate]] = [:]
-    public init() {}
+    private var answers: [String: (at: Date, value: [RecipientCandidate])] = [:]
+    public let lifetime: TimeInterval
+    public init(lifetime: TimeInterval = 60) { self.lifetime = lifetime }
     public static let shared = RecipientAnswerCache()
 
-    public func get(_ account: String, _ q: String) -> [RecipientCandidate]? {
-        lock.withLock { answers[account + "\u{1}" + RecipientSuggester.fold(q)] }
+    static func key(_ account: String, _ q: String) -> String { account + "\u{1}" + RecipientSuggester.fold(q) }
+
+    public func get(_ account: String, _ q: String, now: Date = Date()) -> [RecipientCandidate]? {
+        lock.withLock {
+            guard let a = answers[Self.key(account, q)], now.timeIntervalSince(a.at) < lifetime else { return nil }
+            return a.value
+        }
     }
-    public func put(_ account: String, _ q: String, _ c: [RecipientCandidate]) {
+    public func put(_ account: String, _ q: String, _ c: [RecipientCandidate], now: Date = Date()) {
         lock.withLock {
             if answers.count > 500 { answers.removeAll() }
-            answers[account + "\u{1}" + RecipientSuggester.fold(q)] = c
+            answers[Self.key(account, q)] = (now, c)
         }
     }
     public func clear() { lock.withLock { answers.removeAll() } }

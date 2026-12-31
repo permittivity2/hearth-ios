@@ -166,6 +166,20 @@ public struct MailMessage: Codable, Sendable, Hashable {
     public var headers: String?
     public var headersList: [MailHeaderField]?
     public var parts: [MailPart]?
+    /// The address lines already read by the suite (hearthd 0.139.0: `from_parsed`, `to_list`, `cc_list`,
+    /// `reply_to_list`); nil from an older suite, which the app reads itself (`AddressList`).
+    public var fromParsed: NamedAddress?
+    public var toList: [NamedAddress]?
+    public var ccList: [NamedAddress]?
+    public var replyToList: [NamedAddress]?
+
+    /// An address line's people: the suite's list when it sent one, else the header read leniently (a name with a
+    /// comma stays whole).
+    public func recipients(_ list: KeyPath<MailMessage, [NamedAddress]?>, _ header: KeyPath<MailMessage, String?>) -> [NamedAddress] {
+        if let l = self[keyPath: list] { return l }
+        return AddressList.parse(self[keyPath: header] ?? "").mailboxes
+    }
+
     /// The attachments a person sees as files: every part but the images the HTML shows -- by the suite's one rule,
     /// `inline` with a `content_id` (hearthd 0.124.0: also a part marked attachment that the HTML references by `cid:`).
     /// A message shown as text only (no HTML) lists every part.

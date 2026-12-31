@@ -16,9 +16,7 @@ struct ContactsRoot: View {
                 NavigationSplitView {
                     ContactsList(selection: $selection, editing: $editing)
                 } detail: {
-                    if let selection, selection.hasPrefix("phone:") {
-                        LocalContactDetail(id: String(selection.dropFirst(6))).id(selection)
-                    } else if let selection {
+                    if let selection {
                         ContactDetail(uid: selection, editing: $editing, gone: { self.selection = nil }).id(selection)
                     } else {
                         EmptyState(systemImage: "person.crop.circle", text: "No contact selected")
@@ -27,10 +25,7 @@ struct ContactsRoot: View {
             } else {
                 MoreAwareStack {
                     ContactsList(selection: nil, editing: $editing)
-                        .navigationDestination(for: String.self) { uid in
-                            if uid.hasPrefix("phone:") { LocalContactDetail(id: String(uid.dropFirst(6))) }
-                            else { ContactDetail(uid: uid, editing: $editing, gone: nil) }
-                        }
+                        .navigationDestination(for: String.self) { uid in ContactDetail(uid: uid, editing: $editing, gone: nil) }
                 }
             }
         }
@@ -62,8 +57,11 @@ struct ContactsList: View {
     @State private var showTrash = false
     @State private var loading = false
     @State private var reload: Task<Void, Never>?
-    @State private var phoneContacts: [LocalContact] = []
     @State private var showPhoneImport = false
+    /// The retired "On this phone only" list: its cards, offered once for the Hearth address book.
+    @State private var leftOnPhone: [LocalContact] = []
+    @State private var askLeftOnPhone = false
+    @State private var uploadLeftOnPhone = false
 
     private var sync: ContactsSync { ContactsSync.shared }
     private var queue: ContactsQueue { ContactsQueue(cache: model.cache) }
@@ -112,8 +110,10 @@ struct ContactsList: View {
                     Divider()
                     Button { showTrash = true } label: { Label("Trash", systemImage: "trash") }
                         .accessibilityIdentifier("contactsTrashButton")
-                    Button { showPhoneImport = true } label: { Label("Import from this phone", systemImage: "iphone") }
-                        .accessibilityIdentifier("phoneImportMenu")
+                    if canImport {
+                        Button { showPhoneImport = true } label: { Label(PhoneContactsWords.action, systemImage: "square.and.arrow.down.on.square") }
+                            .accessibilityIdentifier("phoneImportMenu")
+                    }
                 } label: {
                     Image(systemName: filter == .all ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
                 }
@@ -129,8 +129,19 @@ struct ContactsList: View {
             }
         }
         .sheet(isPresented: $showTrash) { ContactsTrashView() }
-        .sheet(isPresented: $showPhoneImport) { PhoneImportView { loadPhone() } }
-        .onAppear(perform: loadPhone)
+        .sheet(isPresented: $showPhoneImport) { PhoneImportView { Task { await load() } } }
+        // the review closed, uploaded or not: the app's copy goes (the phone's own contacts stay; the import reads them again)
+        .sheet(isPresented: $uploadLeftOnPhone, onDismiss: forgetLeftOnPhone) {
+            PhoneImportView(preset: leftOnPhone.map(\.asPhoneCard), onChange: { Task { await load() } }, uploaded: forgetLeftOnPhone)
+        }
+        .alert(leftOnPhone.count == 1 ? "Upload the contact kept on this phone to Hearth?" : "Upload the \(leftOnPhone.count) contacts kept on this phone to Hearth?",
+               isPresented: $askLeftOnPhone) {
+            Button("Review and upload") { uploadLeftOnPhone = true }
+            Button("Remove them from the app", role: .destructive) { forgetLeftOnPhone() }
+        } message: {
+            Text("The \"On this phone only\" list is gone: contacts now live in your Hearth address book. \(PhoneContactsWords.promise) Either way the app's copy on this phone is removed (the phone's own contacts stay as they are).")
+        }
+        .onAppear(perform: offerLeftOnPhone)
         .task(id: "\(model.refreshTick)-\(model.active?.id ?? "")") { await load() }
         .onChange(of: sync.tick) { _, _ in
             if let c = model.cache.get(ContactsQueue.listKey, as: [Contact].self) { server = c.value }
@@ -154,30 +165,32 @@ struct ContactsList: View {
                         ForEach(sections[letter]!.sorted { $0.sortKey < $1.sortKey }) { row($0) }
                     } header: { Text(letter) }
                 }
-                let phone = filter == .all ? phoneContacts.filter { $0.matches(query) } : []
-                if !phone.isEmpty {
+                if canImport && query.isEmpty {
                     Section {
-                        ForEach(phone) { p in
-                            NavigationLink(value: "phone:\(p.id)") {
-                                HStack(spacing: 12) {
-                                    Initials(name: p.displayName)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(p.displayName).font(.body.weight(.semibold)).lineLimit(1)
-                                        Label(PhoneContactsWords.marker, systemImage: "iphone").font(.caption).foregroundStyle(Theme.secondaryText)
-                                    }
-                                    Spacer(minLength: 0)
-                                }
-                                .contentShape(Rectangle())
-                            }
-                            .tag("phone:\(p.id)")
-                            .hearthRow()
-                            .accessibilityIdentifier("phoneContact-\(p.displayName)")
-                        }
-                    } header: { Text(PhoneContactsWords.marker) } footer: { Text(PhoneContactsWords.promise) }
+                        Button { showPhoneImport = true } label: { Label(PhoneContactsWords.action, systemImage: "square.and.arrow.down.on.square") }
+                            .accessibilityIdentifier("phoneImportRow")
+                    } footer: { Text(PhoneContactsWords.promise) }
+                    .hearthRow()
                 }
     }
 
-    private func loadPhone() { phoneContacts = LocalContactsStore(account: model.active?.id ?? "-").load() }
+    private var canImport: Bool { model.index.abilities.isEmpty || model.index.has("contacts-import") }
+
+    /// Once per account: the cards of the retired "On this phone only" list, to upload (after the preview) or remove.
+    private func offerLeftOnPhone() {
+        guard let id = model.active?.id else { return }
+        leftOnPhone = LocalContactsStore(account: id).load()
+        if !leftOnPhone.isEmpty && !UserDefaults.standard.bool(forKey: "leftOnPhoneAsked:\(id)") {
+            UserDefaults.standard.set(true, forKey: "leftOnPhoneAsked:\(id)")
+            askLeftOnPhone = true
+        }
+    }
+
+    private func forgetLeftOnPhone() {
+        guard let id = model.active?.id else { return }
+        LocalContactsStore(account: id).removeAll()
+        leftOnPhone = []
+    }
 
     @ViewBuilder private func statusRows(ops: [ContactOp]) -> some View {
         let waiting = ops.filter { !$0.refused }

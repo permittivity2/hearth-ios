@@ -1,5 +1,4 @@
 import SwiftUI
-import Contacts
 import HearthAPI
 import HearthCache
 
@@ -23,7 +22,6 @@ extension RecipientSource {
         switch self {
         case .contact: return "person.crop.circle"
         case .recent: return "clock.arrow.circlepath"
-        case .phone, .phoneLive: return "iphone"
         }
     }
     /// What VoiceOver says of where it came from.
@@ -31,65 +29,14 @@ extension RecipientSource {
         switch self {
         case .contact: return String(localized: "from your contacts")
         case .recent: return String(localized: "you wrote to them")
-        case .phone: return String(localized: "imported, on this phone only")
-        case .phoneLive: return String(localized: "from this phone's contacts")
         }
     }
 }
 
-/// Settings' "Suggest from my phone's contacts": the phone's own contacts (iCloud, Google, Exchange: whatever the phone
-/// has), read live on this phone, kept in memory for the session and never sent anywhere, never logged. Read only
-/// when the switch is on and iOS allows it; the permission is asked only by the switch.
-@MainActor
-final class PhoneContactsLive {
-    static let key = "suggestPhoneContacts"
-    static let shared = PhoneContactsLive()
-    private var contacts: [LocalContact]?
-    private var loading: Task<[LocalContact], Never>?
-
-    /// `-HearthDemoPhoneContacts` (the UI tests): a made-up card, no permission asked.
-    static var demo: Bool { ProcessInfo.processInfo.arguments.contains("-HearthDemoPhoneContacts") }
-
-    static var authorized: Bool {
-        if demo { return true }
-        let s = CNContactStore.authorizationStatus(for: .contacts)
-        if s == .authorized { return true }
-        if #available(iOS 18.0, *), s == .limited { return true }
-        return false
-    }
-
-    /// iOS's question, asked when the switch is turned on; true when the app may read the contacts.
-    static func requestAccess() async -> Bool {
-        if demo { return true }
-        do { return try await CNContactStore().requestAccess(for: .contacts) } catch { return false }
-    }
-
-    func forget() { loading?.cancel(); loading = nil; contacts = nil }
-
-    /// The phone's contacts that have an address, read once a session.
-    func load() async -> [LocalContact] {
-        if let contacts { return contacts }
-        guard Self.authorized else { return [] }
-        if Self.demo {
-            let d = [LocalContact(id: "live-1", name: "Lee Livephone", emails: ["lee@live.example"])]
-            contacts = d
-            return d
-        }
-        if let loading { return await loading.value }
-        let t = Task.detached(priority: .userInitiated) { () -> [LocalContact] in
-            ((try? PhoneImportView.read(CNContactStore())) ?? []).filter { !$0.emails.isEmpty }
-        }
-        loading = t
-        let list = await t.value
-        if loading != nil { contacts = list }
-        loading = nil
-        return list
-    }
-}
-
-/// The suggestions under the field being typed in: the device's sources at once, the suite's answer (only the typed
-/// text is sent, 150 ms after the last key, a stale question cancelled, each answer kept for the session) merged in
-/// when it comes. Offline: the device's sources only.
+/// The suggestions under the field being typed in, all of them the suite's: the app's copies (the address book, Sent) at
+/// once, then the suite's answer -- mail-recipients, else contacts-list's search -- merged in when it comes (only the
+/// typed text is sent, 150 ms after the last key, a stale question cancelled, each answer kept for the session).
+/// Offline: the copies only. Nothing comes from the phone's own contacts (import them into Hearth for that).
 @MainActor
 @Observable
 final class RecipientLookup {
@@ -114,21 +61,14 @@ final class RecipientLookup {
         let id = ctx.id, api = ctx.api, index = ctx.index
         let cached = cache.get(id, q)
         items = suggester.suggest(q, from: locals + (cached ?? []), excluding: entered)
-        let wantsLive = model.suggestPhoneContacts
-        let asks = cached == nil && model.online && (index.hasMailRecipients || index.hasContactsList)
-        guard wantsLive || asks else { return }
+        guard cached == nil, model.online, index.hasMailRecipients || index.hasContactsList else { return }
         task = Task { [weak self] in
-            var live: [RecipientCandidate] = []
-            if wantsLive { live = RecipientSuggester.candidates(await PhoneContactsLive.shared.load(), live: true) }
-            var answer = cached
-            if asks {
-                try? await Task.sleep(for: .milliseconds(150))
-                if Task.isCancelled { return }
-                answer = await Self.ask(api, index, q)
-                if let answer, !Task.isCancelled { cache.put(id, q, answer) }
-            }
+            try? await Task.sleep(for: .milliseconds(150))
+            if Task.isCancelled { return }
+            let answer = await Self.ask(api, index, q)
+            if let answer, !Task.isCancelled { cache.put(id, q, answer) }
             guard !Task.isCancelled, let self, self.query == q else { return }
-            self.items = suggester.suggest(q, from: locals + live + (answer ?? []), excluding: entered)
+            self.items = suggester.suggest(q, from: locals + (answer ?? []), excluding: entered)
         }
     }
 
@@ -145,11 +85,10 @@ final class RecipientLookup {
         } catch { return nil }
     }
 
-    /// The device's sources, read once a compose: the contacts imported from the phone, the copy of the suite's
-    /// address book, the copy of Sent.
+    /// The app's copies of what the suite answered, read once a compose: the address book and Sent.
     private func localCandidates(_ ctx: AccountContext) -> [RecipientCandidate] {
         if let local { return local }
-        var out = RecipientSuggester.candidates(LocalContactsStore(account: ctx.id).load(), live: false)
+        var out: [RecipientCandidate] = []
         if let cards = ctx.cache.get(ContactsQueue.listKey, as: [Contact].self)?.value { out += RecipientSuggester.candidates(cards) }
         let sent = ctx.mail.folders.first { $0.role == "sent" }?.name ?? "Sent"
         if let page = ctx.cache.get(Cache.mailKey(sent), as: MailPage.self)?.value { out += RecipientSuggester.recents(fromSent: page.items) }

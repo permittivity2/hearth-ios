@@ -196,7 +196,28 @@ App Store build, no IPA.
   (150 ms after the last key, a stale question cancelled, each answer kept in memory for the session); the phone's
   contacts are matched on the phone and never sent, logged or put in a query; offline, the device's sources only.
   test76 (the made-up suite) and test77 (no suite) prove it on iOS 18.6 and 27.3. Parity: Hearth for Android
-  0.15.0 (the same major, 0).
+  0.15.0 (the same major, 0). (0.12.0 replaced the phone sources: below.)
+- **0.12.0** (Gardner: the suggestions showed nothing while his Hearth address book was empty): **Import my phone's
+  contacts into Hearth** (Contacts: the menu and a row at the end of the list). iOS asks for the permission only
+  then; the accounts the phone holds (iCloud, Google, Exchange, the phone itself; `CNContainer`) are chosen, then a
+  preview with the count and every contact ticked (searchable; untick to leave one out), and only its Upload button
+  sends anything: "These contacts will be stored on your Hearth server in your address book." vCards go to
+  `contacts-import` 100 at a time with a progress bar and Stop; each card's UID is made from the phone's identifier
+  (`ios-` + SHA-256), and a ledger on the device (UID -> what was sent, as a hash) makes the next import send only the
+  new cards and update the changed ones (`contacts-update`; one deleted for good on the suite goes in again). A stop
+  or an interruption goes on where it stopped; iOS is asked for background time to finish. Photos are off unless
+  "Include photos" is on. **The "On this phone only" list is retired**: its cards are offered once ("Review and
+  upload", through the same preview, or "Remove them from the app"), then the app's copy is removed either way.
+  **Suggestions come only from the suite**: `mail-recipients` (its `favorite` read as starred), else contacts-list's
+  search plus the copy of Sent, and the app's copy of the Hearth address book; the phone-contact sources and the
+  "Suggest from my phone's contacts" switch of 0.11.0 are gone; the suite's answers are kept a minute at most and
+  dropped after an import. **Address lines read leniently** (`HearthKit/Sources/HearthAPI/AddressList.swift`): a
+  pasted Outlook list (`Gardner, Jeff <a@b.org>; Other, Ann <c@d.org>`), quoted names with commas, `<address>`
+  alone, (comments), RFC 2047 names, `mailto:`, the same address once; the compose sends plain addresses, says under
+  a line what in it is not an address and keeps Send off until it is fixed; an outbox message the suite refused as
+  "not an address" (an older version's `Name <address>` entry) is read again and sent once more; a message shows
+  its To and Cc by person (`to_list`/`cc_list` when the suite sends them, else read here), a name with a comma
+  whole. test76-80 on iOS 18.6 and 27.3. Parity: Hearth for Android 0.16.0 (the same major, 0).
 - **The connect link** `https://account.<bd>/app/connect?u=<email>` and `hearth://connect?bd=<bd>&u=<email>` fill
   the suite and the address; the address goes to the login as `login_hint`. The QR scanner (VisionKit) reads the
   same link. Typing the base domain works too. See `docs/connect-link.md`.
