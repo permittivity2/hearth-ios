@@ -22,6 +22,16 @@ struct ConvRow: Identifiable, Hashable, Sendable {
     var inviter: String?
     /// Accounts with old devices still in the conversation (`Conversation.staleDevices`, hearth-chat-core 0.1.1).
     var staleAccounts: [String] = []
+    /// Their signed device lists' versions as this phone has them (shown beside Remove old devices).
+    var staleVersions: [String: UInt64] = [:]
+    /// Another copy of this conversation offered and waiting for the person (`pendingReplacements`, 0.1.2).
+    var offer: ReplaceOffer?
+}
+
+struct ReplaceOffer: Hashable, Sendable {
+    var inviter: String
+    var offered: [String]
+    var previous: [String]
 }
 
 /// One line of a thread as the screen shows it.
@@ -69,6 +79,13 @@ struct ChatSearchHit: Identifiable, Hashable, Sendable {
 }
 
 /// What the engine says in words when something cannot be done (shown as it is).
+/// `chat-identity-set` asked for a second-factor code (403 `needs: code`): missing, wrong, reused or expired.
+struct IdentityCodeNeeded: LocalizedError, Sendable {
+    let reason: String
+    let message: String
+    var errorDescription: String? { RelayWords.codeWords(reason) }
+}
+
 struct ChatProblem: LocalizedError, Sendable {
     let words: String
     init(_ w: String) { words = w }
@@ -117,6 +134,14 @@ final class ChatEngine: @unchecked Sendable {
 
     /// The name this phone suggests for itself at first use ("iPhone", "iPad").
     let deviceLabel: String
+    /// Everything of chat this account keeps in the Keychain beside the store: the device secret (and its enclave key),
+    /// the cached unlock's session secret, the rollback floor. (The hint and the pending removals are kept apart.)
+    static func eraseKeychain(_ account: String) {
+        EnclaveSecret.erase(account: account)
+        KeychainSessionKeys.erase(account: account)
+        KeychainRollbackFloor.erase(account: account)
+    }
+
     /// The realm (its base domain), for a pending removal.
     let realm: String
     let secret: EnclaveSecret
@@ -148,6 +173,10 @@ final class ChatEngine: @unchecked Sendable {
         if let s = store { return s }
         let path = try ChatFiles.storePath(account: account)
         let s = try ChatStore.open(path: path, secret: secret, boot: AppleBootId())
+        // 0.1.2: the daily/weekly window's session secret in the Keychain (per boot, until the window ends), and the
+        // highest generation seen (an older store file is refused)
+        try s.setSessionKeys(keys: KeychainSessionKeys(account: account))
+        try s.setRollbackFloor(floor: KeychainRollbackFloor(account: account))
         store = s
         return s
     }
@@ -193,7 +222,7 @@ final class ChatEngine: @unchecked Sendable {
                 PendingRemovalStore.add(PendingRemoval(account: account, realm: realm, device: old.device))
                 ChatHintStore.remove(account: account)
             }
-            EnclaveSecret.erase(account: account)
+            Self.eraseKeychain(account)
             try secret.creating { try s.create(passcode: passcode, window: window, wipeAfter: wipeAfter) }
             ChatFiles.protect(account: account)
             try await register(label: label)
@@ -201,7 +230,7 @@ final class ChatEngine: @unchecked Sendable {
     }
 
     /// The server half of first use (again after a failure: the store knows how far it got).
-    private func register(label: String) async throws {
+    private func register(label: String, code: String? = nil) async throws {
         var m = getJ(ChatMe.self, ChatNS.state, "me")
         if m == nil {
             let body = RelayJSON.string(["label": label, "kind": "ios"])
@@ -221,7 +250,7 @@ final class ChatEngine: @unchecked Sendable {
                 try putJ(ChatNS.state, "me", mine)
                 try flushed()
             }
-            _ = try await relay.call("PUT", "/identity", body: mine.identity, device: mine.deviceId)
+            try await publishIdentity(mine.identity ?? "{}", device: mine.deviceId, code: code)
             _ = try await relay.call("POST", "/keypackages", body: try c.keyPackagesBody(count: Self.keyPackages), device: mine.deviceId)
             mine.published = true
             mine.identity = nil
@@ -232,6 +261,33 @@ final class ChatEngine: @unchecked Sendable {
         if mine.staleCleaned != true { await cleanupStaleDevices() }
         cursorValue = getJ(String.self, ChatNS.state, "cursor") ?? ""
         saveHint()
+    }
+
+    /// `chat-identity-set` (hearthd 0.144.0): a NEW key over an existing one needs a second-factor code on an account
+    /// that has one (403 `needs: code`: the same body again with `code`), and is limited to once an hour on one
+    /// without (429). The code goes into this one request only; it is never kept.
+    private func publishIdentity(_ body: String, device: String, code: String?) async throws {
+        var send = body
+        if let code {
+            var o = RelayJSON.object(body)
+            o["code"] = code
+            send = RelayJSON.string(o)
+        }
+        do {
+            _ = try await relay.call("PUT", "/identity", body: send, device: device)
+        } catch let e as APIError where e.status == 403 && RelayWords.needsCode(e) {
+            throw IdentityCodeNeeded(reason: RelayWords.codeReason(e), message: e.message)
+        } catch let e as APIError where e.status == 429 {
+            throw ChatProblem(RelayWords.identityReplaceLimited(e))
+        }
+    }
+
+    /// The identity waiting for a second-factor code, sent again with it.
+    func publishIdentity(code: String) async throws {
+        try await op {
+            try await register(label: me?.label ?? deviceLabel, code: code.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        onChange?([], 0)
     }
 
     // MARK: the lock
@@ -317,7 +373,7 @@ final class ChatEngine: @unchecked Sendable {
     private func wipedHere() {
         let hint = ChatHintStore.load(account: account)
         client = nil; me = nil; store = nil
-        EnclaveSecret.erase(account: account)
+        Self.eraseKeychain(account)
         ChatHintStore.remove(account: account)
         if let d = hint?.device { PendingRemovalStore.add(PendingRemoval(account: account, realm: realm, device: d)) }
     }
@@ -434,7 +490,23 @@ final class ChatEngine: @unchecked Sendable {
         func M(_ gid: String) -> ConvMeta { touched.insert(gid); return metas[gid] ?? meta(gid) }
         for e in events {
             switch e {
-            case let .joined(gid, _, _, inviter, request, _):
+            case let .joined(gid, _, members, inviter, request, _, replaced):
+                if let r = replaced, r.needsConfirmation {
+                    // NOTHING changed yet: another copy of a conversation this device has, kept aside until the person
+                    // chooses (pendingReplacements, saved with the client)
+                    var m = M(gid)
+                    let offered = Self.addresses(members), mine = Self.addresses(r.previousMembers)
+                    try addSystem(gid, "\(inviter ?? "Someone") offers another copy of this conversation, with \(offered.joined(separator: ", ")); yours is with \(mine.joined(separator: ", ")).")
+                    metas[gid] = m
+                    continue
+                }
+                if let r = replaced, !r.needsConfirmation {
+                    var m = M(gid)
+                    m.active = true; m.lastTs = now
+                    try addSystem(gid, "You were added back to this conversation.")
+                    metas[gid] = m
+                    continue
+                }
                 var m = M(gid)
                 m.request = request; m.inviter = inviter; m.lastTs = now; m.active = true
                 if let inviter, inviter != address { try addSystem(gid, "\(inviter) started this conversation with you."); arrived += 1 }
@@ -574,6 +646,11 @@ final class ChatEngine: @unchecked Sendable {
 
     private func rows() -> [ConvRow] {
         guard let convs = try? client?.conversations() else { return [] }
+        var offers: [String: ReplaceOffer] = [:]
+        for p in (try? client?.pendingReplacements()) ?? [] {
+            let prev = convs.first { $0.groupId == p.groupId }.map { Self.addresses($0.members) } ?? []
+            offers[p.groupId] = ReplaceOffer(inviter: p.inviter?.address ?? "Someone", offered: Self.addresses(p.members), previous: prev)
+        }
         return convs.map { g in
             let m = meta(g.groupId)
             var seen = Set<String>()
@@ -586,7 +663,9 @@ final class ChatEngine: @unchecked Sendable {
                            group: others.count > 1 || !name.isEmpty,
                            changed: others.contains { getJ(IdentSeen.self, ChatNS.ident, $0)?.changed == true },
                            inviter: m.inviter,
-                           staleAccounts: { var seen = Set<String>(); return g.staleDevices.map(\.address).filter { seen.insert($0).inserted } }())
+                           staleAccounts: Self.addresses(g.staleDevices),
+                           staleVersions: Dictionary(Self.addresses(g.staleDevices).map { ($0, (try? client?.trustInfo(address: $0))?.version ?? 0) }, uniquingKeysWith: { a, _ in a }),
+                           offer: offers[g.groupId])
         }.sorted { $0.lastTs > $1.lastTs }
     }
 
@@ -851,6 +930,10 @@ final class ChatEngine: @unchecked Sendable {
             guard let c = client else { throw ChatError.Locked }
             try await syncLocked()
             let who = rows().first { $0.gid == gid }?.staleAccounts ?? []
+            // 0.1.2: the core removes only after each stale account's list was taken in within two minutes (a relay
+            // withholding a newer list must not make this phone remove someone's new device): fetched now, on the
+            // person's press, never by a timer
+            for a in who { try await fetchTrust(a) }
             try await postCommit(gid) {
                 guard let b = try c.removeStale(groupId: gid) else { throw ChatProblem(String(localized: "There are no old devices in this conversation.")) }
                 return b
@@ -866,6 +949,35 @@ final class ChatEngine: @unchecked Sendable {
     func refreshTrust(_ gid: String) async {
         _ = try? await op {
             for a in people(gid) where a != address { try? await fetchTrust(a) }
+            try flushed()
+        }
+        onChange?([gid], 0)
+    }
+
+    static func addresses(_ ms: [ChatMember]) -> [String] {
+        var seen = Set<String>()
+        return ms.map(\.address).filter { seen.insert($0).inserted }
+    }
+
+    /// The person chose the offered copy of a conversation (`confirmReplace`): this device switches to it.
+    func confirmReplace(_ gid: String) async throws {
+        try await op {
+            guard let c = client else { throw ChatError.Locked }
+            let e = try c.confirmReplace(groupId: gid)
+            pending.append(e)
+            try await applyPending(cursor: cursorValue)
+            try addSystem(gid, "You switched to the offered copy of this conversation.")
+            try flushed()
+        }
+        onChange?([gid], 0)
+    }
+
+    /// The person kept their own copy (`declineReplace`).
+    func declineReplace(_ gid: String) async throws {
+        try await op {
+            guard let c = client else { throw ChatError.Locked }
+            try c.declineReplace(groupId: gid)
+            try addSystem(gid, "You kept your copy of this conversation.")
             try flushed()
         }
         onChange?([gid], 0)
@@ -990,7 +1102,7 @@ final class ChatEngine: @unchecked Sendable {
             if let s = store { try? s.erase() } else if let s = try? theStore() { try? s.erase() }
             store = nil
             try? FileManager.default.removeItem(atPath: (try? ChatFiles.storePath(account: account)) ?? "")
-            EnclaveSecret.erase(account: account)
+            Self.eraseKeychain(account)
             ChatHintStore.remove(account: account)
         }
         onChange?([], 0)
@@ -1006,7 +1118,7 @@ final class ChatEngine: @unchecked Sendable {
             }
             client = nil; me = nil; cursorValue = ""; store = nil
             try? FileManager.default.removeItem(atPath: (try? ChatFiles.storePath(account: account)) ?? "")
-            EnclaveSecret.erase(account: account)
+            Self.eraseKeychain(account)
             ChatHintStore.remove(account: account)
         }
         onChange?([], 0)

@@ -142,6 +142,20 @@ struct ChatHome: View {
                 ChatUnavailable(words: w)
             case .setup(let check):
                 ChatSetupView(chat: chat, check: check)
+            case .needsCode(let reason):
+                ChatCodeView(chat: chat, reason: reason)
+            case .tampered:
+                VStack(spacing: 14) {
+                    Image(systemName: "exclamationmark.octagon").font(.system(size: 40)).foregroundStyle(Theme.danger)
+                    Text("Chat on this phone was changed outside the app").font(.title3.bold()).multilineTextAlignment(.center).accessibilityIdentifier("chatTampered")
+                    Text("The chat store on this phone does not match what the app wrote last (an older copy was put back, or the file was edited), so it is not opened. Nothing was counted as a wrong passcode. You can set chat up again: you start with no history here, and the people you chat with see your safety number change.")
+                        .multilineTextAlignment(.center).foregroundStyle(Theme.secondaryText)
+                    Button("Set chat up again") { Task { await chat.dropUnreadable() } }
+                        .buttonStyle(.borderedProminent).tint(Theme.accent)
+                        .accessibilityIdentifier("chatSetUpAgainTampered")
+                }
+                .padding(24)
+                Spacer()
             case .unreadable:
                 VStack(spacing: 14) {
                     Image(systemName: "key.slash").font(.system(size: 40)).foregroundStyle(Theme.danger)
@@ -299,7 +313,10 @@ struct ConvRowView: View {
                 HStack {
                     Text(previewWords).font(.subheadline).foregroundStyle(Theme.secondaryText).lineLimit(2)
                     Spacer()
-                    if row.request {
+                    if row.offer != nil {
+                        Text("Choose a copy").font(.caption2.bold()).padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(Color.orange.opacity(0.25), in: Capsule()).accessibilityIdentifier("offerBadge")
+                    } else if row.request {
                         Text("Request").font(.caption2.bold()).padding(.horizontal, 6).padding(.vertical, 2)
                             .background(Color.orange.opacity(0.25), in: Capsule()).accessibilityIdentifier("requestBadge")
                     } else if row.unread > 0 {
@@ -423,5 +440,43 @@ struct ChatNewView: View {
         } catch {
             self.error = chatWords(error)
         }
+    }
+}
+
+/// The second factor for a new chat identity (hearthd 0.144.0: `chat-identity-set` asks for a code when the account
+/// has one): the code goes with the same identity, in that one request, never kept.
+struct ChatCodeView: View {
+    let chat: ChatModel
+    let reason: String
+    @State private var code = ""
+    @State private var busy = false
+    @State private var error: String?
+
+    var body: some View {
+        Form {
+            Section {
+                Text(RelayWords.codeWords(reason)).accessibilityIdentifier("chatCodeWords")
+                TextField("Code", text: $code)
+                    .textContentType(.oneTimeCode)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .accessibilityIdentifier("chatCode")
+                if let error { ErrorLine(message: error) }
+                Button(busy ? "Checking\u{2026}" : "Confirm") { Task { await send() } }
+                    .disabled(busy || code.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .accessibilityIdentifier("chatCodeGo")
+            } header: { Text("Confirm the new chat identity") } footer: {
+                Text("Chat on this phone is set up; your new chat identity reaches the realm once the code is right. Until then the people you chat with still see your old one.")
+            }
+        }
+        .hearthList()
+    }
+
+    private func send() async {
+        busy = true; error = nil
+        defer { busy = false }
+        let c = code
+        code = ""
+        do { try await chat.publishWithCode(c) } catch { self.error = chatWords(error) }
     }
 }

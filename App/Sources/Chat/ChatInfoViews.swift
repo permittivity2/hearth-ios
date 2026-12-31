@@ -52,6 +52,8 @@ struct ChatInfoView: View {
                 if s.conv.active && !s.conv.staleAccounts.isEmpty {
                     Section {
                         Text("\(s.conv.staleAccounts.joined(separator: ", ")) set chat up again; their old devices are still in this conversation (they get nothing from your app).")
+                        Text(s.conv.staleAccounts.map { "\($0): device list version \(s.conv.staleVersions[$0] ?? 0) here" }.joined(separator: "\n") + "\nRemove old devices fetches their lists again first.")
+                            .font(.footnote).foregroundStyle(Theme.secondaryText).accessibilityIdentifier("staleVersions")
                         Button("Remove old devices") { run { try await chat.engine.removeStale(gid) } }
                             .disabled(busy)
                             .accessibilityIdentifier("chatRemoveStale")

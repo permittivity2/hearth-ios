@@ -226,3 +226,60 @@ public enum PendingRemovals {
 public enum ChatDeviceLabel {
     public static func suggested(isPad: Bool) -> String { isPad ? "iPad" : "iPhone" }
 }
+
+/// The relay's refusals of hearthd 0.144.0 in the app's words (the relay's own sentence kept where it says more).
+public enum RelayWords {
+    /// `retry_after` of the answer (seconds), if it said one.
+    public static func retryAfter(_ e: APIError) -> Int? {
+        switch e.details?["retry_after"] {
+        case .number(let n)?: return Int(n.rounded(.up))
+        case .string(let s)?: return Int(s)
+        default: return nil
+        }
+    }
+
+    /// "in 1 minute", "in 5 minutes", "in a moment".
+    public static func wait(_ seconds: Int?) -> String {
+        guard let s = seconds, s > 0 else { return "in a moment" }
+        if s < 60 { return s == 1 ? "in 1 second" : "in \(s) seconds" }
+        let m = Int((Double(s) / 60).rounded(.up))
+        if m < 60 { return m == 1 ? "in 1 minute" : "in \(m) minutes" }
+        let h = Int((Double(m) / 60).rounded(.up))
+        return h == 1 ? "in 1 hour" : "in \(h) hours"
+    }
+
+    /// A 403 of `chat-identity-set` that asks for a second-factor code.
+    public static func needsCode(_ e: APIError) -> Bool {
+        if case .string(let n)? = e.details?["needs"] { return n == "code" }
+        return false
+    }
+
+    public static func codeReason(_ e: APIError) -> String {
+        if case .string(let r)? = e.details?["reason"] { return r }
+        return "missing"
+    }
+
+    /// What the code box says for each reason.
+    public static func codeWords(_ reason: String) -> String {
+        switch reason {
+        case "wrong": return "That code is not right. Type the code your authenticator app shows now, a code mailed to you for this session, or a recovery code."
+        case "reused": return "That code was used already. Wait for the next code of your authenticator app."
+        case "expired": return "That code has expired. Type a new one."
+        default: return "Your account has a second factor, so setting chat up again needs a code: the six digits your authenticator app shows, a code mailed to you for this session, or a recovery code."
+        }
+    }
+
+    /// A 429 of `chat-identity-set` on an account without a second factor.
+    public static func identityReplaceLimited(_ e: APIError) -> String {
+        "Setting chat up again (a new chat identity) is limited to once an hour on an account without a second factor. Try again \(wait(retryAfter(e)))."
+    }
+
+    /// Any refusal the chat screens show: the relay's sentence, with the wait for a 429 and plain words for a 413.
+    public static func say(_ e: APIError) -> String {
+        switch e.status {
+        case 413: return "This message is too large to send (the realm takes 256 KiB at most)."
+        case 429: return "\(e.message.hasSuffix(".") ? e.message : e.message + ".") Try again \(wait(retryAfter(e)))."
+        default: return e.message
+        }
+    }
+}

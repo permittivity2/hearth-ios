@@ -64,6 +64,21 @@ struct ChatThreadView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.cardRaised)
         }
+        if let o = s.conv.offer {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("\(o.inviter) added you to a conversation that replaces the one you have with \(o.previous.joined(separator: ", ")). The offered one is with \(o.offered.joined(separator: ", ")).")
+                    .font(.callout).accessibilityIdentifier("offerWords")
+                Text("A device removed and added back while it was away looks exactly like someone making a second copy, so nothing changes until you choose. Meanwhile this conversation goes on as it is.")
+                    .font(.footnote).foregroundStyle(Theme.secondaryText)
+                HStack {
+                    Button("Replace it") { Task { do { try await chat.engine.confirmReplace(gid) } catch { self.error = chatWords(error) } } }
+                        .buttonStyle(.borderedProminent).tint(Theme.accent).accessibilityIdentifier("offerReplace")
+                    Button("Keep mine") { Task { do { try await chat.engine.declineReplace(gid) } catch { self.error = chatWords(error) } } }
+                        .buttonStyle(.bordered).accessibilityIdentifier("offerKeep")
+                }
+            }
+            .padding(12).frame(maxWidth: .infinity, alignment: .leading).background(Theme.cardRaised)
+        }
         if !s.conv.active {
             HStack {
                 Text("You are no longer in this conversation.").font(.callout)

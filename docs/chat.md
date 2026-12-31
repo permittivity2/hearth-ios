@@ -22,7 +22,7 @@ tools/fetch-chat-core.sh            # from ~/hearth-core-art/<version> (macmini0
 xcodegen generate                   # project.yml names the local package Packages/HearthChat
 ```
 
-`tools/chat-core.pin` pins the release (0.1.1, the private release hearth-chat-v0.1.1): the sha256 of `HearthChat-swiftpm-0.1.1.zip`, the
+`tools/chat-core.pin` pins the release (0.1.2, the private release hearth-chat-v0.1.2): the sha256 of `HearthChat-swiftpm-0.1.2.zip`, the
 XCFramework zip's SwiftPM checksum, both static libraries and the generated bindings; the script checks every one and
 refuses a mismatch. `url=` in the pin (or `HEARTH_CHAT_CORE_URL`) is the placeholder for the download once the files
 are hosted; then the project can point a `binaryTarget(url:checksum:)` at the XCFramework instead. **CI fails at

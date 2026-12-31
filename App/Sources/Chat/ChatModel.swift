@@ -50,6 +50,8 @@ extension PasscodeLimits {
     }
 }
 
+func chatTampered(_ reason: String) -> Bool { reason.contains("changed outside the app") || reason.contains("tampered") }
+
 /// The words for a refusal of the store (no message text in any of them).
 func chatWords(_ error: Error) -> String {
     if let e = error as? ChatError {
@@ -60,10 +62,12 @@ func chatWords(_ error: Error) -> String {
         case .Locked, .NoSession, .WindowExpired, .RestartNeedsPasscode: return String(localized: "Chat is locked.")
         case .Passcode(let reason): return reason
         case .Core(let reason): return StaleWords.coreReason(reason) ?? reason
+        case .Storage(let reason) where chatTampered(reason): return String(localized: "Chat on this phone was changed outside the app, so it is not opened.")
         case .IdentityChanged(let a): return String(localized: "\(a)\u{2019}s safety number changed: accept the new safety number first.")
         default: return e.localizedDescription
         }
     }
+    if let e = error as? APIError, e.status == 413 || e.status == 429 { return RelayWords.say(e) }
     return userMessage(error)
 }
 
@@ -80,6 +84,10 @@ final class ChatModel {
         /// First use; whether the account has chat elsewhere (`.unknown`: the realm could not say -- no setup then).
         case setup(IdentityCheck)
         case locked
+        /// Chat is unlocked but its new identity waits for a second-factor code (`chat-identity-set` 403 `needs: code`).
+        case needsCode(String)
+        /// The store was changed outside the app (a MAC failed, an older copy put back): not opened.
+        case tampered
         /// The store is here but its Keychain key is gone (restored from a backup, the Keychain reset): nothing here
         /// can be read; chat can be set up again.
         case unreadable
@@ -148,13 +156,30 @@ final class ChatModel {
             }
             if s.resumable && !manualLock {
                 do { try await engine.resume(); await opened(); return }
-                catch let e as ChatError where Self.keyGone(e) { phase = .unreadable; return }
-                catch { /* the passcode */ }
+                catch { if let p = phaseFor(error) { phase = p; return } /* else the passcode */ }
             }
             phase = .locked
         } catch {
             phase = .failed(chatWords(error))
         }
+    }
+
+    /// A phase for an error that is no wrong passcode: the key gone, the store changed outside the app, a code asked.
+    func phaseFor(_ error: Error) -> Phase? {
+        if let e = error as? ChatError, Self.keyGone(e) { return .unreadable }
+        if case ChatError.Storage(let reason)? = error as? ChatError, chatTampered(reason) { return .tampered }
+        if let c = error as? IdentityCodeNeeded { return .needsCode(c.reason) }
+        return nil
+    }
+
+    /// The identity sent again with the person's second-factor code.
+    func publishWithCode(_ code: String) async throws {
+        do {
+            try await engine.publishIdentity(code: code)
+        } catch let c as IdentityCodeNeeded {
+            phase = .needsCode(c.reason); throw c
+        }
+        await opened()
     }
 
     /// The core's answer when the device secret cannot be had because it is gone (not a wrong passcode).
@@ -191,6 +216,11 @@ final class ChatModel {
             try await engine.create(passcode: entry.core, window: window.core, wipeAfter: UInt32(wipeAfter), label: label, replaceExisting: replaceExisting)
         } catch let e as APIError where e.status == 503 {
             phase = .unavailable(e.message); throw e
+        } catch let c as IdentityCodeNeeded {
+            // the store is made and unlocked; the identity waits for the code
+            await readLockFacts()
+            phase = .needsCode(c.reason)
+            return
         }
         await readLockFacts()
         await opened()
@@ -204,10 +234,8 @@ final class ChatModel {
             await retryPendingRemovals()
             phase = .setup(await engine.identityCheck())
             return
-        } catch let e as ChatError where Self.keyGone(e) {
-            phase = .unreadable
-            return
         } catch {
+            if let p = phaseFor(error) { phase = p; await readLockFacts(); return }
             await readLockFacts()
             throw error
         }
@@ -237,7 +265,7 @@ final class ChatModel {
         if phase == .locked && !manualLock {
             await readLockFacts()
             if lockFacts.resumable {
-                do { try await engine.resume(); await opened() } catch { }
+                do { try await engine.resume(); await opened() } catch { if let p = phaseFor(error) { phase = p } }
             }
         } else if phase == .open {
             await liveConn?.wake()

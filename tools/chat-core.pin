@@ -1,17 +1,18 @@
 # The chat core this app is built with (hearth-chat-core's Swift package and its XCFramework), pinned by sha256.
 # tools/fetch-chat-core.sh reads these lines; a bump changes them in one commit (nothing floats).
-# Release: tag hearth-chat-v0.1.1 of permittivity2/hearth-chat-core (private release; 0.1.1 = the stale-device rules of
-# setting chat up again). 0.1.0 was CI run 52993142231.
-version=0.1.1
+# Release: tag hearth-chat-v0.1.2 of permittivity2/hearth-chat-core (private release; 0.1.2 = the hardening after the
+# fable-1 review: session keys, rollback floor, MAC'd counters, replaced Welcomes). 0.1.1 = stale devices; 0.1.0 = CI
+# run 52993142231.
+version=0.1.2
 # HearthChat-swiftpm-<version>.zip (the local Swift package: Package.swift, the bindings, the XCFramework unzipped)
-swiftpm_sha256=44bd55ca64edf0615980acde84d76d755f97be1e3efe042d89025e9818da08e1
+swiftpm_sha256=367137d253979182a916036a83259348233af21a49a9fd5ba641e11ddf05ff9e
 # HearthChatFFI.xcframework.zip (the SwiftPM binaryTarget checksum, once it is served from a URL)
-xcframework_checksum=5da9a0a9f20ad45d3298aa01f30f4ceefbdd026c844e181550a15c575c0f1011
+xcframework_checksum=20be9edba0e302ad065b98d4488df066f3eefb3397a3a61106bdeff4b9ad514b
 # the two static libraries inside it
-lib_ios_arm64_sha256=2300649d8e914e88d078a1fa24fa45df273c8eba09d2aee6f1b624c1892ac681
-lib_ios_simulator_sha256=3a48cfc31090b1bf8cc2fd2eb2b7ce3db225dd64997eff080520a0f1e28d9732
+lib_ios_arm64_sha256=30428b2d16c592faa171561dc94cc51a630e3fca3fe69288e4cf67ca1c26e091
+lib_ios_simulator_sha256=660d7d1cd7d7ab8ecc916a1600b6aece02d3b11cbc9a6109018a482d14009334
 # the generated Swift bindings
-bindings_sha256=907e87e0607800c660da79121de06e1fc21be925cdfaec1d36521ce2184c15c2
+bindings_sha256=9207fef6fc03851a81cf89051b42cab6f2174227c560a4008b1031d26c485e15
 # Where the release files can be downloaded from: PENDING (Gardner decides where the core's mobile artefacts are
 # served; the core repository is private, so a CI runner cannot fetch them yet). Empty: only a local directory works.
 url=

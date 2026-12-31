@@ -262,3 +262,103 @@ enum PendingRemovalStore {
         save(f(load()))
     }
 }
+
+/// The core's `SessionKeys` (0.1.2): where the **session secret** of a cached unlock (the daily / weekly window) is
+/// kept, outside the store file, so the window survives the app's process being ended (iOS ends a background app at
+/// will) and nothing else does:
+/// - one Keychain item per account and name (service `<bundle>.chat-session`, account `<account>|<name>`),
+///   `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` (readable only while the phone is unlocked, never backed up, never
+///   synchronised), holding JSON `{boot, expires, secret}`: the boot id (`AppleBootId`) it was written in, the expiry
+///   (now + the core's `ttlMs`: the window), the 32 bytes;
+/// - `get` answers the secret only while the phone is on the SAME boot and before the expiry; otherwise it deletes
+///   the item and answers nothing (so a restart, or the end of the window, always means the passcode);
+/// - `remove` deletes it (Lock now, a new window, Forget).
+/// The store binds the cached unlock to the boot id as well (the key derivation), so a copied item is useless after a
+/// restart either way.
+final class KeychainSessionKeys: SessionKeys, @unchecked Sendable {
+    let account: String
+    let boot: AppleBootId
+    static var service: String { AppConfig.bundleId + ".chat-session" }
+    init(account: String, boot: AppleBootId = AppleBootId()) { self.account = account; self.boot = boot }
+
+    private struct Entry: Codable { var boot: String; var expires: Double; var secret: Data }
+
+    private func query(_ name: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Self.service,
+         kSecAttrAccount as String: "\(account)|\(name)", kSecAttrSynchronizable as String: kCFBooleanFalse as Any]
+    }
+
+    func put(name: String, secret: Data, ttlMs: UInt64) throws {
+        let e = Entry(boot: try boot.bootId(), expires: Date().timeIntervalSince1970 + Double(ttlMs) / 1000, secret: secret)
+        guard let d = try? JSONEncoder().encode(e) else { throw PlatformError.Failed(reason: "the session secret could not be kept") }
+        SecItemDelete(query(name) as CFDictionary)
+        var add = query(name)
+        add[kSecValueData as String] = d
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        let st = SecItemAdd(add as CFDictionary, nil)
+        guard st == errSecSuccess else { throw PlatformError.Failed(reason: "the Keychain refused the session secret (\(st))") }
+    }
+
+    func get(name: String) throws -> Data? {
+        var q = query(name)
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var out: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data,
+              let e = try? JSONDecoder().decode(Entry.self, from: d) else { return nil }
+        guard e.boot == (try? boot.bootId()), Date().timeIntervalSince1970 < e.expires else {
+            SecItemDelete(query(name) as CFDictionary)
+            return nil
+        }
+        return e.secret
+    }
+
+    func remove(name: String) throws { SecItemDelete(query(name) as CFDictionary) }
+
+    static func erase(account: String) {
+        // every name of the account (the account attribute starts with "<account>|")
+        let all: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+                                  kSecReturnAttributes as String: true, kSecMatchLimit as String: kSecMatchLimitAll]
+        var out: CFTypeRef?
+        guard SecItemCopyMatching(all as CFDictionary, &out) == errSecSuccess, let rows = out as? [[String: Any]] else { return }
+        for r in rows {
+            guard let a = r[kSecAttrAccount as String] as? String, a.hasPrefix(account + "|") else { continue }
+            SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: a] as CFDictionary)
+        }
+    }
+}
+
+/// The core's `RollbackFloor` (0.1.2): the highest store generation this phone has seen, per account, in the
+/// Keychain (this device only, after the first unlock). A store file older than it (a backup put back, a copy from
+/// before) is refused as changed outside the app. Reset when the store is erased or made anew.
+final class KeychainRollbackFloor: RollbackFloor, @unchecked Sendable {
+    let account: String
+    static var service: String { AppConfig.bundleId + ".chat-floor" }
+    init(account: String) { self.account = account }
+    private var q: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Self.service, kSecAttrAccount as String: account]
+    }
+    func floor() throws -> UInt64 {
+        var r = q
+        r[kSecReturnData as String] = true
+        r[kSecMatchLimit as String] = kSecMatchLimitOne
+        var out: CFTypeRef?
+        guard SecItemCopyMatching(r as CFDictionary, &out) == errSecSuccess, let d = out as? Data,
+              let s = String(data: d, encoding: .utf8), let n = UInt64(s) else { return 0 }
+        return n
+    }
+    func setFloor(generation: UInt64) throws {
+        guard generation > (try floor()) else { return }
+        let d = Data(String(generation).utf8)
+        if SecItemUpdate(q as CFDictionary, [kSecValueData as String: d] as CFDictionary) == errSecItemNotFound {
+            var add = q
+            add[kSecValueData as String] = d
+            add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            let st = SecItemAdd(add as CFDictionary, nil)
+            guard st == errSecSuccess else { throw PlatformError.Failed(reason: "the Keychain refused the rollback floor (\(st))") }
+        }
+    }
+    static func erase(account: String) {
+        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account] as CFDictionary)
+    }
+}

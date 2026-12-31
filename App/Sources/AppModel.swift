@@ -122,7 +122,7 @@ final class AppModel {
             try? FileManager.default.removeItem(at: ImportLedger.defaultFolder)
             // chat of a fresh install: no store, no Keychain secret, no hint (the Simulator has no enclave key)
             try? FileManager.default.removeItem(at: ChatFiles.folder)
-            for svc in [EnclaveSecret.service, ChatHintStore.service, PendingRemovalStore.service] {
+            for svc in [EnclaveSecret.service, ChatHintStore.service, PendingRemovalStore.service, KeychainSessionKeys.service, KeychainRollbackFloor.service] {
                 SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: svc] as CFDictionary)
             }
             UserDefaults.standard.removeObject(forKey: ChatModel.notifyKey)
@@ -133,6 +133,18 @@ final class AppModel {
         // `-HearthDemoChatDropSecret`: the first demo account's chat key gone from the Keychain while its store stays
         // (a restore from a backup): chat must say it cannot be opened, never count a wrong passcode
         if args.contains("-HearthDemoChatDropSecret") { EnclaveSecret.erase(account: DemoAccounts.first.id) }
+        // `-HearthDemoChatSnapshot` / `-HearthDemoChatRollback`: keep a copy of the first demo account's chat store, and
+        // later put that older copy back (a restored backup): the rollback floor must refuse it
+        let demoStore = ChatFiles.folder.appendingPathComponent("\(DemoAccounts.first.id).store")
+        let snapshot = FileManager.default.temporaryDirectory.appendingPathComponent("chat-demo-snapshot.store")
+        if args.contains("-HearthDemoChatSnapshot") {
+            try? FileManager.default.removeItem(at: snapshot)
+            try? FileManager.default.copyItem(at: demoStore, to: snapshot)
+        }
+        if args.contains("-HearthDemoChatRollback"), FileManager.default.fileExists(atPath: snapshot.path) {
+            try? FileManager.default.removeItem(at: demoStore)
+            try? FileManager.default.copyItem(at: snapshot, to: demoStore)
+        }
         // `-HearthDemoAddressBook` (with the demo accounts): the first one's calendar and contacts, from its copy
         if args.contains("-HearthDemoAddressBook") { DemoAddressBook.seed(cache: rootCache) }
         // `-HearthDemoSentCopy` (with the demo accounts, offline too): the first account's copy of Sent;

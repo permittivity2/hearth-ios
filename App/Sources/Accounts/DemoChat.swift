@@ -31,7 +31,10 @@ final class DemoChat: @unchecked Sendable {
     private struct Device { var account: String; var label: String; var kind: String; var revoked = false; var created = "2026-12-31T10:00:00Z" }
     private struct Member { var joined: UInt64; var left: UInt64? }
     private struct Group { var epoch: UInt64; var members: [String: Member] }
-    private struct Post { var seq: UInt64; var kind: String; var gid: String; var body: String; var sender: String; var epoch: UInt64; var added: [String] = []; var removed: [String] = []; var clientId: String? }
+    private struct Post { var seq: UInt64; var kind: String; var gid: String; var body: String; var sender: String; var epoch: UInt64; var added: [String] = []; var removed: [String] = []; var clientId: String?; var hiddenFrom: Set<String> = [] }
+    /// Devices a commit is withheld from (the made-up relay plays a fork: Bob removes the phone's device and adds it
+    /// back, and the phone never hears of the removal).
+    private var hideNextCommitFrom: Set<String> = []
     private struct Welcome { var seq: UInt64; var device: String; var gid: String; var body: String; var request: Bool; var sender: String }
     private var devices: [String: Device] = [:]
     private var identities: [String: [String: Any]] = [:]
@@ -94,6 +97,12 @@ final class DemoChat: @unchecked Sendable {
             }])
         case ("PUT", "/identity"):
             let (_, e) = dev(); if let e { return e }
+            // `-HearthDemoChat2FA`: the account has a second factor -- a NEW key needs a code (123456 here)
+            if me == Self.me, TestHooks.arguments.contains("-HearthDemoChat2FA"), let old = identities[me]?["identity_key"] as? String,
+               old != (body["identity_key"] as? String) {
+                guard let code = body["code"] as? String else { return err(403, "setting chat up again needs a second-factor code", ["reason": "missing", "needs": "code"]) }
+                if code != "123456" { return err(403, "that code is not right", ["reason": "wrong", "needs": "code"]) }
+            }
             identities[me] = ["identity_key": body["identity_key"] ?? "", "device_list": body["device_list"] ?? "", "updated_at": "2026-12-31T10:00:00Z"]
             return ok(["updated_at": "2026-12-31T10:00:00Z"])
         case ("GET", "/lookup"):
@@ -161,7 +170,8 @@ final class DemoChat: @unchecked Sendable {
                 let knownBefore = Set(added.compactMap { devices[$0]?.account }.filter { known(me, $0) })
                 seq += 1
                 let s = seq
-                log.append(Post(seq: s, kind: "commit", gid: gid, body: b, sender: d!, epoch: g.epoch, added: added, removed: removed))
+                log.append(Post(seq: s, kind: "commit", gid: gid, body: b, sender: d!, epoch: g.epoch, added: added, removed: removed, hiddenFrom: hideNextCommitFrom))
+                hideNextCommitFrom = []
                 for x in removed { if g.members[x]?.left == nil { g.members[x]?.left = s } }
                 for x in added { g.members[x] = Member(joined: s, left: nil) }
                 g.epoch += 1
@@ -210,12 +220,13 @@ final class DemoChat: @unchecked Sendable {
     private func page(_ d: String, since: String?, limit: Int) -> [String: Any] {
         let from = parse(since)
         var items: [(UInt64, [String: Any])] = []
-        for x in log where x.seq > from && x.sender != d {
+        for x in log where x.seq > from && x.sender != d && !x.hiddenFrom.contains(d) {
             guard let g = groups[x.gid], let m = g.members[d], x.seq > m.joined, m.left.map({ x.seq <= $0 }) ?? true else { continue }
             var it: [String: Any] = ["seq": c(x.seq), "kind": x.kind, "group_id": x.gid, "body": x.body, "sender_device": x.sender, "epoch": x.epoch, "created_at": ""]
             if x.kind == "commit" { it["added_devices"] = x.added; it["removed_devices"] = x.removed }
             items.append((x.seq, it))
         }
+        // a removed-then-added device (the fork above) gets its new Welcome even though it never saw the removal
         for w in welcomes where w.device == d && w.seq > from {
             items.append((w.seq, ["seq": c(w.seq), "kind": "welcome", "group_id": w.gid, "body": w.body, "sender_device": w.sender, "request": w.request, "created_at": ""]))
         }
@@ -270,6 +281,7 @@ final class DemoChat: @unchecked Sendable {
         var answered = Set<String>()
         var greeted = Set<String>()
         var resetAsked = false
+        var forkAsked: String?
         init(_ a: String) { address = a }
     }
     private let peerQueue = DispatchQueue(label: "hearth.demo.chat.peers")
@@ -333,13 +345,15 @@ final class DemoChat: @unchecked Sendable {
             if let cur = r.cursor { p.cursor = cur }
             for e in r.events {
                 switch e {
-                case let .joined(gid, _, _, _, request, _):
+                case let .joined(gid, _, _, _, request, _, _):
                     if request { try? c.accept(groupId: gid) }
                     if p.address == Self.cat && p.greeted.insert(gid).inserted, let m = try? c.sendText(groupId: gid, text: "Hi from Cat.", replyTo: nil) {
                         _ = call(p, "POST", "/conversations/\(gid)/messages", m.bodyJson)
                     }
                 case let .message(_, _, sender, _, _, _, text, _, _, _) where p.address == Self.cat && sender.address == Self.me && (text ?? "").contains("set chat up again"):
                     p.resetAsked = true
+                case let .message(gid, _, sender, _, _, _, text, _, _, _) where p.address == Self.bob && sender.address == Self.me && (text ?? "").contains("add me back") && p.forkAsked == nil:
+                    p.forkAsked = gid
                 case let .message(gid, _, sender, id, _, kind, _, _, _, _):
                     if p.address == Self.bob && sender.address == Self.me && (kind == "text" || kind == "reply") && p.answered.insert(id).inserted,
                        let m = try? c.sendText(groupId: gid, text: "Bob got your message.", replyTo: id) {
@@ -357,6 +371,23 @@ final class DemoChat: @unchecked Sendable {
         }
         // Cat sets chat up again: a new device and identity, the old device left on the relay and in the group
         if p.resetAsked, let fresh = makePeer(Self.cat) { peers[Self.cat] = fresh }
+        // Bob takes the phone's device out (the phone is not told: a fork, or a device removed while away) and adds it
+        // back: the phone gets a Welcome for a conversation it still has
+        if let gid = p.forkAsked, p.address == Self.bob {
+            p.forkAsked = "done"
+            let phone = lock.withLock { accountDevices(Self.me) }
+            if let body = try? c.removeDevices(groupId: gid, deviceIds: phone) {
+                lock.withLock { hideNextCommitFrom = Set(phone) }
+                let a = RelayJSON.object(call(p, "POST", "/conversations/\(gid)/commits", body))
+                if a["error"] == nil { try? c.commitAccepted(groupId: gid) } else { try? c.commitRefused(groupId: gid); return }
+                trust(p, [Self.me])
+                let claim = call(p, "POST", "/keypackages/claim", RelayJSON.string(["addresses": [Self.me]]))
+                if let add = try? c.add(groupId: gid, claimJson: claim) {
+                    let r = RelayJSON.object(call(p, "POST", "/conversations/\(gid)/commits", add))
+                    if r["error"] == nil { try? c.commitAccepted(groupId: gid) } else { try? c.commitRefused(groupId: gid) }
+                }
+            }
+        }
     }
 
     /// Everything the relay holds (what a capture of it would show), for the canary check of the UI tests.
