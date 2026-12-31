@@ -6,7 +6,7 @@
 #
 #   tools/fetch-chat-core.sh [DIR]
 #     DIR   a directory holding the release files HearthChat-swiftpm-<v>.zip (and HearthChatFFI.xcframework.zip);
-#           default ~/hearth-core-art/ios (where they are on macmini001). With HEARTH_CHAT_CORE_URL (or url= in the
+#           default ~/hearth-core-art/<version> (where they are on macmini001). With HEARTH_CHAT_CORE_URL (or url= in the
 #           pin) set and no DIR, the files are downloaded from there instead.
 #
 # Every sha256 is compared with the pin: the zip, the XCFramework zip when it is there, both static libraries and the
@@ -35,7 +35,7 @@ if [ -z "$src" ] && [ -n "$url" ]; then
     curl -fsSL -o "$tmp/HearthChatFFI.xcframework.zip" "$url/HearthChatFFI.xcframework.zip" || true
     src=$tmp
 fi
-src=${src:-$HOME/hearth-core-art/ios}
+src=${src:-$HOME/hearth-core-art/$version}
 [ -f "$src/$zip" ] || { echo "no $zip in $src (give the directory, or set HEARTH_CHAT_CORE_URL)"; exit 1; }
 
 got=$(sha "$src/$zip")

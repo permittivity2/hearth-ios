@@ -18,11 +18,11 @@ The core's repository is private and where its release files are served is still
 is fetched onto each build machine and never committed (`.gitignore`: `Packages/`):
 
 ```sh
-tools/fetch-chat-core.sh            # from ~/hearth-core-art/ios (macmini001), or: tools/fetch-chat-core.sh DIR
+tools/fetch-chat-core.sh            # from ~/hearth-core-art/<version> (macmini001), or: tools/fetch-chat-core.sh DIR
 xcodegen generate                   # project.yml names the local package Packages/HearthChat
 ```
 
-`tools/chat-core.pin` pins the release (0.1.0, CI run 52993142231): the sha256 of `HearthChat-swiftpm-0.1.0.zip`, the
+`tools/chat-core.pin` pins the release (0.1.1, the private release hearth-chat-v0.1.1): the sha256 of `HearthChat-swiftpm-0.1.1.zip`, the
 XCFramework zip's SwiftPM checksum, both static libraries and the generated bindings; the script checks every one and
 refuses a mismatch. `url=` in the pin (or `HEARTH_CHAT_CORE_URL`) is the placeholder for the download once the files
 are hosted; then the project can point a `binaryTarget(url:checksum:)` at the XCFramework instead. **CI fails at
@@ -81,6 +81,25 @@ page taken in under it, so 25 seconds of waiting never stop a send.
 - Chat's lock is its own: the app's Face ID lock (Settings, off by default) is separate and does not open chat. Face
   ID for chat was not added (it would need the passcode or a key behind a biometric prompt: not cheap and safe yet).
 
+## Setting chat up again (hearth-chat-core 0.1.1)
+
+A reinstall, a reset phone or "Forget chat on this phone" followed by setting chat up again makes a **new chat
+identity**, and the relay still holds the account's old devices. The core's rules, as the app follows them:
+
+- **Right after the new identity is published** (`chat-identity-set`): `GET /chat/devices` -> the answer as it comes
+  (`{"devices": [...]}`) to `staleOwnDevices(devicesJson:)` -> `DELETE /chat/devices/{id}` for each id it names
+  (`StaleCleanup` in HearthChatKit; never this device). A failure leaves `ChatMe.staleCleaned` unset and the next start
+  tries again. The first-use screen says so when the account had chat already: **your other chat devices are
+  removed** (set chat up there again to use them), and the people you chat with see your safety number change.
+- **Other people's old devices**: a new conversation or an add leaves out devices their account's signed list no
+  longer names (`CreatedConversation.skippedDevices`, the add body's `skipped_devices`); the thread says
+  "<address> has an old device that was left out." An account with no current device at all is refused by the core
+  ("<address> has not set chat up again on any current device."); an account whose safety number changed and was not
+  accepted: "accept the new safety number first".
+- **In a conversation** the people are `Conversation.members` (the member view: stale and untrusted devices left out);
+  when `staleDevices` is not empty, the conversation's About offers **Remove old devices** (`removeStale(groupId:)`,
+  posted like any commit). Opening About asks the people's device lists again, so a changed safety number shows.
+
 ## Privacy on the screen
 
 - The whole chat screen (and its sheets) is covered while the app is not active -- the app switcher's picture, a
@@ -123,7 +142,13 @@ the passcode, notifications, this account's chat devices, forget chat on this ph
   sockets: the watchdog at 60 s and no backoff after it, 4403 stops, the long-poll fallback, a wake reopening a stale
   socket), `ChatSyncTests` (the order ingest, lists, commit, ack; items seen twice; a locked store acks nothing; the
   locked background check never acks or moves the cursor and notifies once per batch), `ChatPasscodeTests`.
-- UI tests with `-HearthDemoChat` (no realm): test81 (the animal grid, Lock now, a wrong order refused, a relaunch
+- `ChatStaleTests` (0.1.1): the cleanup hands `chat-devices` over unchanged (the relay's real shape: `devices`,
+  `revoked_at`, `key_packages`, `current`), removes what the core names and never this device, a failure throws (tried
+  again); the words; skipped devices to addresses.
+- UI tests with `-HearthDemoChat` (no realm; Bob has an old device on the made-up relay and Cat can be asked to set chat
+  up again): test90 (Cat sets chat up again in a group: the new safety number accepted, Remove old devices); test81 (the animal grid, Lock now, a wrong order refused, a relaunch
   asks again), test82 (Bob's request, messages both ways, a reply and a reaction, a group of three named, the safety
   number and QR, verified, an unknown address refused), test83 (settings, the three-step passcode change, forget).
-- test85-89: the live run on a real realm, step by step with hearth-cli on another machine.
+- test85-89: the live run on a real realm, step by step with hearth-cli on another machine (0.1.1: the app set up,
+  reinstalled with its old device still on the relay, set up again: the old device removed by the app at once, the CLI
+  user's chat with it worked with no hand-work).

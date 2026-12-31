@@ -42,35 +42,16 @@ struct AnimalGrid: View {
     var legend: String?
     @State private var order = Animals.shuffled()
     @Environment(\.scenePhase) private var scenePhase
-    private let cols = [GridItem(.adaptive(minimum: 74), spacing: 8)]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let legend { Text(legend).font(.callout).foregroundStyle(Theme.secondaryText) }
-            LazyVGrid(columns: cols, spacing: 8) {
-                ForEach(order, id: \.self) { i in
-                    let name = Animals.names[i]
-                    let picked = picks.picks.contains(i)
-                    Button {
-                        if picks.pick(i) { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
-                    } label: {
-                        VStack(spacing: 4) {
-                            AnimalIcon(name: name, size: 56)
-                                .overlay(alignment: .topTrailing) {
-                                    if picked { Image(systemName: "checkmark.circle.fill").foregroundStyle(.white, Theme.accent).font(.title3).offset(x: 6, y: -6) }
-                                }
-                                .opacity(picked ? 0.45 : 1)
-                            Text(Animals.label(name)).font(.caption2.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7)
-                                .foregroundStyle(.primary)
-                        }
-                        .padding(4)
-                        .frame(maxWidth: .infinity)
+            // a plain Grid, not a lazy one: every tile exists at once (VoiceOver and the UI tests reach each animal)
+            Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+                ForEach(0..<(order.count + 3) / 4, id: \.self) { row in
+                    GridRow {
+                        ForEach(order[(row * 4)..<min(order.count, row * 4 + 4)], id: \.self) { i in tile(i) }
                     }
-                    .buttonStyle(.plain)
-                    .disabled(picked)
-                    .accessibilityLabel(Animals.label(name))
-                    .accessibilityValue(picked ? String(localized: "picked") : "")
-                    .accessibilityIdentifier("\(id)-animal-\(name)")
                 }
             }
             HStack {
@@ -85,6 +66,31 @@ struct AnimalGrid: View {
         }
         .onAppear { order = Animals.shuffled() }
         .onChange(of: scenePhase) { _, p in if p == .active { order = Animals.shuffled() } }
+    }
+
+    private func tile(_ i: Int) -> some View {
+        let name = Animals.names[i]
+        let picked = picks.picks.contains(i)
+        return Button {
+            if picks.pick(i) { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+        } label: {
+            VStack(spacing: 4) {
+                AnimalIcon(name: name, size: 56)
+                    .overlay(alignment: .topTrailing) {
+                        if picked { Image(systemName: "checkmark.circle.fill").foregroundStyle(.white, Theme.accent).font(.title3).offset(x: 6, y: -6) }
+                    }
+                    .opacity(picked ? 0.45 : 1)
+                Text(Animals.label(name)).font(.caption2.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7)
+                    .foregroundStyle(.primary)
+            }
+            .padding(4)
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.plain)
+        .disabled(picked)
+        .accessibilityLabel(Animals.label(name))
+        .accessibilityValue(picked ? String(localized: "picked") : "")
+        .accessibilityIdentifier("\(id)-animal-\(name)")
     }
 }
 
@@ -175,7 +181,7 @@ struct ChatSetupView: View {
             // said last, beside the button: what setting up here does to the account's other chat device
             if existingIdentity {
                 Section {
-                    Text("Your account already has chat on another browser or app. Linking a new device to it comes in a later version: setting up here makes a new chat identity, and the people you chat with will see your safety number change. Your other device keeps working.")
+                    Text("Your account already has chat on another browser, app or phone. Linking a new device to it comes in a later version: setting up here makes a new chat identity, **your other chat devices are removed** (they get no more messages; set chat up there again to use them), and the people you chat with will see your safety number change.")
                     Toggle("I understand", isOn: $ackOther).accessibilityIdentifier("chatSetupAckOther")
                 }
             }

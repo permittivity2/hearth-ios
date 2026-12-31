@@ -49,6 +49,14 @@ struct ChatInfoView: View {
                         .hearthRow()
                     }
                 }
+                if s.conv.active && !s.conv.staleAccounts.isEmpty {
+                    Section {
+                        Text("\(s.conv.staleAccounts.joined(separator: ", ")) set chat up again; their old devices are still in this conversation (they get nothing from your app).")
+                        Button("Remove old devices") { run { try await chat.engine.removeStale(gid) } }
+                            .disabled(busy)
+                            .accessibilityIdentifier("chatRemoveStale")
+                    }
+                }
                 if s.conv.active {
                     Section {
                         TextField("name@\(chat.baseDomain)", text: $add)
@@ -82,6 +90,7 @@ struct ChatInfoView: View {
         .hearthList()
         .navigationTitle("About")
         .navigationBarTitleDisplayMode(.inline)
+        .task { await chat.engine.refreshTrust(gid) }
         .task(id: chat.tick) {
             snap = await chat.engine.thread(gid, limit: 1)
             if let s = snap, name.isEmpty { name = s.conv.named ? s.conv.title : "" }

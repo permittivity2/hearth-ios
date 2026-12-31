@@ -1,16 +1,17 @@
 # The chat core this app is built with (hearth-chat-core's Swift package and its XCFramework), pinned by sha256.
 # tools/fetch-chat-core.sh reads these lines; a bump changes them in one commit (nothing floats).
-# Release: tag hearth-chat-v0.1.0 of permittivity2/hearth-chat-core, CI run 52993142231 (the repository is private).
-version=0.1.0
+# Release: tag hearth-chat-v0.1.1 of permittivity2/hearth-chat-core (private release; 0.1.1 = the stale-device rules of
+# setting chat up again). 0.1.0 was CI run 52993142231.
+version=0.1.1
 # HearthChat-swiftpm-<version>.zip (the local Swift package: Package.swift, the bindings, the XCFramework unzipped)
-swiftpm_sha256=cb889f40c0de77f680e367e1fc42c7d3898bc31c5bf115659a4fe66119a40d44
+swiftpm_sha256=44bd55ca64edf0615980acde84d76d755f97be1e3efe042d89025e9818da08e1
 # HearthChatFFI.xcframework.zip (the SwiftPM binaryTarget checksum, once it is served from a URL)
-xcframework_checksum=0f00b14bc8b837000d1096b169b74e7f9c26b5d0428ff059250ec315a1c007a4
+xcframework_checksum=5da9a0a9f20ad45d3298aa01f30f4ceefbdd026c844e181550a15c575c0f1011
 # the two static libraries inside it
-lib_ios_arm64_sha256=a0e57b92ebb907028e127f73511f2d1fdce79759a7ee77108e6f6905bfcdc176
-lib_ios_simulator_sha256=19fd0d89aaa73019547235048daa2f9962c02571b54411b950244bfc3d1af3cc
+lib_ios_arm64_sha256=2300649d8e914e88d078a1fa24fa45df273c8eba09d2aee6f1b624c1892ac681
+lib_ios_simulator_sha256=3a48cfc31090b1bf8cc2fd2eb2b7ce3db225dd64997eff080520a0f1e28d9732
 # the generated Swift bindings
-bindings_sha256=63eea9a78ae202fa6620ad7d8f14f432b6bc5e7a6e691aa57e598a1bee1e60e4
+bindings_sha256=907e87e0607800c660da79121de06e1fc21be925cdfaec1d36521ce2184c15c2
 # Where the release files can be downloaded from: PENDING (Gardner decides where the core's mobile artefacts are
 # served; the core repository is private, so a CI runner cannot fetch them yet). Empty: only a local directory works.
 url=

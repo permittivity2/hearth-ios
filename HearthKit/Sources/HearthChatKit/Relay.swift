@@ -110,9 +110,60 @@ public struct ChatDeviceRow: Sendable, Equatable, Identifiable {
         let o = RelayJSON.object(json)
         let rows = (o["devices"] as? [[String: Any]]) ?? (o["items"] as? [[String: Any]]) ?? []
         return rows.compactMap { d in
-            guard let id = d["device_id"] as? String else { return nil }
+            // a removed device (`revoked_at` set) is no longer one of the account's devices
+            guard let id = d["device_id"] as? String, d["revoked_at"] == nil || d["revoked_at"] is NSNull else { return nil }
             return ChatDeviceRow(id: id, label: d["label"] as? String ?? "", kind: d["kind"] as? String ?? "",
                                  lastSeen: d["last_seen_at"] as? String ?? d["last_seen"] as? String, current: id == me)
         }
+    }
+}
+
+/// Setting chat up again (hearth-chat-core 0.1.1, `docs/mobile-bindings.md` "Setting chat up again"): a new identity
+/// leaves the account's old devices on the relay, and other clients skip them (or refuse a chat with an account that
+/// has none left). Right after the new identity is published: `chat-devices` as it comes -> the core's
+/// `staleOwnDevices(devicesJson:)` -> `chat-device-remove` for each. A failure throws (the app tries again at the next
+/// start; nothing is marked done).
+public enum StaleCleanup {
+    /// The ids removed. `stale` is the core's `staleOwnDevices`, handed the relay's answer unchanged.
+    public static func run(relay: any ChatTransport, device: String, stale: (String) throws -> [String]) async throws -> [String] {
+        let answer = try await relay.call("GET", "/devices", device: device)
+        let ids = try stale(answer)
+        var removed: [String] = []
+        for id in ids where id != device {
+            do {
+                _ = try await relay.call("DELETE", "/devices/\(id)", device: device)
+            } catch let e as APIError where e.status == 404 {
+                // gone already
+            }
+            removed.append(id)
+        }
+        return removed
+    }
+}
+
+/// The words for what the core says about stale devices (the coordinator's wording, 2026-12-31).
+public enum StaleWords {
+    /// `ChatError.Core`'s reason "<address> has no current chat device: ..." in plain words, or nil for another reason.
+    public static func coreReason(_ reason: String) -> String? {
+        guard let r = reason.range(of: " has no current chat device") else { return nil }
+        let a = String(reason[..<r.lowerBound]).trimmingCharacters(in: .whitespaces)
+        return "\(a) has not set chat up again on any current device."
+    }
+
+    /// The information line for an account one of whose old devices was left out of a conversation.
+    public static func leftOut(_ address: String) -> String { "\(address) has an old device that was left out." }
+
+    /// The addresses of `deviceIds` (skipped devices) by the claim answer they came from (`key_packages[].device_id`).
+    public static func addresses(of deviceIds: [String], claim: String) -> [String] {
+        let rows = (RelayJSON.object(claim)["key_packages"] as? [[String: Any]]) ?? []
+        var byDevice: [String: String] = [:]
+        for r in rows { if let d = r["device_id"] as? String, let a = r["address"] as? String { byDevice[d] = a } }
+        var seen = Set<String>()
+        return deviceIds.compactMap { byDevice[$0] ?? ($0.contains("@") ? $0 : nil) }.filter { seen.insert($0).inserted }
+    }
+
+    /// `skipped_devices` of an `add` commit body (informative; the relay ignores it).
+    public static func skipped(inCommitBody body: String) -> [String] {
+        (RelayJSON.object(body)["skipped_devices"] as? [String]) ?? []
     }
 }

@@ -236,7 +236,10 @@ App Store build, no IPA.
   jitter, reconnect at once on a network change or the way back to the foreground, the long poll as fallback); in
   the background nothing is decrypted: a count without an ack and one notification "New message" (no sender, no
   text), only when turned on. The alpha notice on every chat screen. test81-83 (offline, with two real core devices
-  in a relay in memory) on iOS 18.6 and 27.3; test85-89 live on mailmasker.dev. Parity: Android has no chat yet
+  in a relay in memory) on iOS 18.6 and 27.3; test85-89 live on mailmasker.dev. **Core 0.1.1** (setting chat up
+  again): after a new identity the app removes the account's old chat devices from the relay (tried again at the next
+  start if that fails); other people's old devices are left out of new chats ("... has an old device that was left
+  out") and a conversation's About offers Remove old devices (test90). Parity: Android has no chat yet
   (its M2 build is planned; both major 0).
 - **The connect link** `https://account.<bd>/app/connect?u=<email>` and `hearth://connect?bd=<bd>&u=<email>` fill
   the suite and the address; the address goes to the login as `login_hint`. The QR scanner (VisionKit) reads the
@@ -257,7 +260,7 @@ More in `docs/architecture.md`.
 ## Building and running in the Simulator
 Requirements: a Mac with Xcode 26 or newer (made with Xcode 27.3) and an iOS Simulator runtime, and **the chat core**
 (0.13.0): hearth-chat-core's Swift package is not in this repository -- `tools/fetch-chat-core.sh [DIR]` puts it in
-`Packages/HearthChat` (from `~/hearth-core-art/ios` on macmini001 by default), checked against `tools/chat-core.pin`;
+`Packages/HearthChat` (from `~/hearth-core-art/<version>` on macmini001 by default), checked against `tools/chat-core.pin`;
 without it the build stops at `import HearthChat` (CI too, until the files are hosted: `docs/chat.md`).
 
 ```sh

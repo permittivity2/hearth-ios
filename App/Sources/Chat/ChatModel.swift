@@ -59,6 +59,8 @@ func chatWords(_ error: Error) -> String {
         case .Wiped: return String(localized: "Too many wrong passcodes: chat on this phone was erased, as you had asked.")
         case .Locked, .NoSession, .WindowExpired, .RestartNeedsPasscode: return String(localized: "Chat is locked.")
         case .Passcode(let reason): return reason
+        case .Core(let reason): return StaleWords.coreReason(reason) ?? reason
+        case .IdentityChanged(let a): return String(localized: "\(a)\u{2019}s safety number changed: accept the new safety number first.")
         default: return e.localizedDescription
         }
     }

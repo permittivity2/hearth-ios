@@ -120,6 +120,8 @@ final class FakeRelay: ChatTransport, @unchecked Sendable {
     private let lock = NSLock()
     var pages: [String] = []
     var identities: [String: String] = [:]
+    var devicesAnswer: String?
+    private(set) var deleted: [String] = []
     private(set) var calls: [String] = []
     private(set) var acked: [String] = []
     func call(_ method: String, _ path: String, query: [URLQueryItem], body: String?, device: String?, timeout: TimeInterval?) async throws -> String {
@@ -129,11 +131,18 @@ final class FakeRelay: ChatTransport, @unchecked Sendable {
         switch (method, path) {
         case ("GET", "/changes"), ("GET", "/wait"):
             return lock.withLock { pages.isEmpty ? #"{"items":[],"cursor":"\#(since)","more":false}"# : pages.removeFirst() }
+        case ("GET", "/devices"):
+            guard let d = devicesAnswer else { throw APIError(status: 503, message: "chat is not open on this realm yet") }
+            return d
         case ("POST", "/ack"):
             let c = RelayJSON.object(body ?? "")["cursor"] as? String ?? ""
             lock.withLock { acked.append(c) }
             return #"{"acked":"\#(c)"}"#
         default:
+            if method == "DELETE", path.hasPrefix("/devices/") {
+                lock.withLock { deleted.append(String(path.dropFirst("/devices/".count))) }
+                return #"{"revoked_at":"2026-12-31T19:00:00Z"}"#
+            }
             if path.hasPrefix("/identity/") {
                 let a = String(path.dropFirst("/identity/".count)).removingPercentEncoding ?? ""
                 if let i = identities[a] { return i }
@@ -508,5 +517,52 @@ final class ChatPasscodeTests: XCTestCase {
         let u = try! Suite.of("example.net").api("/api/v1/chat/identity/" + RelayJSON.pathComponent("bob@example.net")).absoluteString
         XCTAssertTrue(u.hasSuffix("/api/v1/chat/identity/bob@example.net"), u)
         XCTAssertFalse(u.contains("%25"))
+    }
+}
+
+// MARK: setting chat up again (hearth-chat-core 0.1.1)
+
+final class ChatStaleTests: XCTestCase {
+    /// `chat-devices` as mailmasker.dev's relay answers it (hearthd 0.141.0, keys checked live 2026-12-31; ids made up): `devices`, one
+    /// row per device, `revoked_at` once removed.
+    static let devicesAnswer = #"{"devices":[{"created_at":"2026-12-31T16:41:41Z","device_id":"yS7b6qCABvlAQU_SXkFOMQ","key_packages":29,"kind":"ios","label":"iPhone","last_seen_at":"2026-12-31T16:50:51Z","revoked_at":null},{"created_at":"2026-12-31T17:02:33Z","current":true,"device_id":"aJPWzX9s9XnFZSoOVDl3Tw","key_packages":30,"kind":"ios","label":"iPhone","last_seen_at":"2026-12-31T17:02:34Z","revoked_at":null},{"created_at":"2026-12-30T09:00:00Z","device_id":"oldWEBdeviceXXXXXXXXXX","key_packages":0,"kind":"web","label":"Firefox","last_seen_at":"2026-12-30T09:10:00Z","revoked_at":"2026-12-30T10:00:00Z"}]}"#
+
+    func testTheCleanupHandsTheAnswerOverAsItCameAndRemovesWhatTheCoreNames() async throws {
+        let relay = FakeRelay()
+        relay.devicesAnswer = Self.devicesAnswer
+        var seen: String?
+        let removed = try await StaleCleanup.run(relay: relay, device: "aJPWzX9s9XnFZSoOVDl3Tw") { answer in
+            seen = answer
+            return ["yS7b6qCABvlAQU_SXkFOMQ", "aJPWzX9s9XnFZSoOVDl3Tw"]   // never this device, even if named
+        }
+        XCTAssertEqual(seen, Self.devicesAnswer, "the core gets chat-devices unchanged")
+        XCTAssertEqual(removed, ["yS7b6qCABvlAQU_SXkFOMQ"])
+        XCTAssertEqual(relay.deleted, ["yS7b6qCABvlAQU_SXkFOMQ"])
+    }
+
+    func testAFailedCleanupThrowsSoItIsTriedAgain() async {
+        let relay = FakeRelay()           // no devices answer: the relay refuses
+        do {
+            _ = try await StaleCleanup.run(relay: relay, device: "d1") { _ in ["x"] }
+            XCTFail("a failure is not swallowed")
+        } catch {}
+        XCTAssertEqual(relay.deleted, [])
+    }
+
+    func testTheDeviceListOfTheRealAnswer() {
+        let rows = ChatDeviceRow.list(Self.devicesAnswer, me: "aJPWzX9s9XnFZSoOVDl3Tw")
+        XCTAssertEqual(rows.map(\.id), ["yS7b6qCABvlAQU_SXkFOMQ", "aJPWzX9s9XnFZSoOVDl3Tw"], "a removed device is not listed")
+        XCTAssertEqual(rows.filter(\.current).map(\.id), ["aJPWzX9s9XnFZSoOVDl3Tw"])
+    }
+
+    func testTheWords() {
+        let core = "cat@example.net has no current chat device: none of the devices the relay holds for them is on their signed device list (they must set chat up again)"
+        XCTAssertEqual(StaleWords.coreReason(core), "cat@example.net has not set chat up again on any current device.")
+        XCTAssertNil(StaleWords.coreReason("untrusted device: something else"))
+        XCTAssertEqual(StaleWords.leftOut("bob@example.net"), "bob@example.net has an old device that was left out.")
+        let claim = #"{"key_packages":[{"address":"bob@example.net","device_id":"BOBnew","key_package":"AAAA","last_resort":false},{"address":"bob@example.net","device_id":"BOBold","key_package":"BBBB","last_resort":false},{"address":"me@example.net","device_id":"ME","key_package":"CCCC","last_resort":false}],"missing":[],"refused":[]}"#
+        XCTAssertEqual(StaleWords.addresses(of: ["BOBold"], claim: claim), ["bob@example.net"])
+        XCTAssertEqual(StaleWords.skipped(inCommitBody: #"{"epoch":3,"body":"AAAA","added_devices":["X"],"removed_devices":[],"welcomes":[],"skipped_devices":["BOBold"]}"#), ["BOBold"])
+        XCTAssertEqual(StaleWords.skipped(inCommitBody: #"{"epoch":3}"#), [])
     }
 }

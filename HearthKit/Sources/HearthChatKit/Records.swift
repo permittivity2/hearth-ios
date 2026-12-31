@@ -20,6 +20,9 @@ public struct ChatMe: Codable, Sendable, Equatable {
     public var published: Bool
     /// The `chat-identity-set` body made once (kept until it went out, so a retry sends the same key).
     public var identity: String?
+    /// The account's old devices removed from the relay after this identity was published (0.1.1: setting chat up
+    /// again); nil until done -- tried again at the next start.
+    public var staleCleaned: Bool?
     public init(address: String, deviceId: String, label: String, published: Bool = false, identity: String? = nil) {
         self.address = address; self.deviceId = deviceId; self.label = label; self.published = published; self.identity = identity
     }

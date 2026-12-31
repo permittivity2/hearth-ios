@@ -20,6 +20,8 @@ struct ConvRow: Identifiable, Hashable, Sendable {
     var group: Bool
     var changed: Bool
     var inviter: String?
+    /// Accounts with old devices still in the conversation (`Conversation.staleDevices`, hearth-chat-core 0.1.1).
+    var staleAccounts: [String] = []
 }
 
 /// One line of a thread as the screen shows it.
@@ -208,6 +210,7 @@ final class ChatEngine: @unchecked Sendable {
             try flushed()
         }
         me = mine
+        if mine.staleCleaned != true { await cleanupStaleDevices() }
         cursorValue = getJ(String.self, ChatNS.state, "cursor") ?? ""
         saveHint()
     }
@@ -239,7 +242,25 @@ final class ChatEngine: @unchecked Sendable {
         }
         cursorValue = getJ(String.self, ChatNS.state, "cursor") ?? ""
         saveHint()
+        // a cleanup that failed at setup is tried again at each start until it is done
+        if me?.staleCleaned != true { await cleanupStaleDevices() }
         Task { try? await self.refillKeyPackages() }
+    }
+
+    /// Setting chat up again (hearth-chat-core 0.1.1): the account's devices the new signed list does not name are
+    /// removed from the relay (`chat-devices` as it comes -> `staleOwnDevices` -> `chat-device-remove` each). Until
+    /// then other apps skip them; a failure leaves the mark unset, so the next start tries again.
+    private func cleanupStaleDevices() async {
+        guard let c = client, var m = me else { return }
+        do {
+            _ = try await StaleCleanup.run(relay: relay, device: m.deviceId) { answer in try c.staleOwnDevices(devicesJson: answer) }
+            m.staleCleaned = true
+            me = m
+            try putJ(ChatNS.state, "me", m)
+            try flushed()
+        } catch {
+            // offline or refused: the next start tries again
+        }
     }
 
     /// Key packages under 20: 30 more (each conversation started with this phone takes one).
@@ -531,7 +552,8 @@ final class ChatEngine: @unchecked Sendable {
                            lastTs: m.lastTs, preview: m.preview, previewMine: m.previewFrom == address,
                            group: others.count > 1 || !name.isEmpty,
                            changed: others.contains { getJ(IdentSeen.self, ChatNS.ident, $0)?.changed == true },
-                           inviter: m.inviter)
+                           inviter: m.inviter,
+                           staleAccounts: { var seen = Set<String>(); return g.staleDevices.map(\.address).filter { seen.insert($0).inserted } }())
         }.sorted { $0.lastTs > $1.lastTs }
     }
 
@@ -704,9 +726,13 @@ final class ChatEngine: @unchecked Sendable {
             for a in addresses { if !(try await lookup(a)).reachable { no.append(a) } }
             if !no.isEmpty { throw ChatProblem(ChatRecords.unreachable(no)) }
             for a in addresses + [address] { try await fetchTrust(a) }
+            if let a = addresses.first(where: { getJ(IdentSeen.self, ChatNS.ident, $0)?.changed == true }) {
+                throw ChatProblem(String(localized: "\(a)\u{2019}s safety number changed: accept the new safety number first (their safety number, in the conversation\u{2019}s people)."))
+            }
             let (claimJSON, missing) = try await claim(addresses + [address])
             if !missing.isEmpty { throw ChatProblem(ChatRecords.unreachable(missing)) }
             let created = try c.createConversation(claimJson: claimJSON)
+            let leftOut = StaleWords.addresses(of: created.skippedDevices, claim: claimJSON)
             try flushed()
             do {
                 _ = try await relay.call("POST", "/conversations", body: created.bodyJson, device: d)
@@ -719,6 +745,7 @@ final class ChatEngine: @unchecked Sendable {
             m.people = people(created.groupId); m.active = true; m.request = false
             try putJ(ChatNS.conv, created.groupId, m)
             try addSystem(created.groupId, addresses.count > 1 ? "You started a group with \(addresses.joined(separator: ", "))." : "You started a conversation with \(addresses[0]).")
+            for a in leftOut { try addSystem(created.groupId, StaleWords.leftOut(a)) }
             try flushed()
             if !name.trimmingCharacters(in: .whitespaces).isEmpty { try await renameLocked(created.groupId, name) }
             return created.groupId
@@ -738,10 +765,15 @@ final class ChatEngine: @unchecked Sendable {
             for a in addresses { if !(try await lookup(a)).reachable { no.append(a) } }
             if !no.isEmpty { throw ChatProblem(ChatRecords.unreachable(no)) }
             for a in addresses { try await fetchTrust(a) }
+            if let a = addresses.first(where: { getJ(IdentSeen.self, ChatNS.ident, $0)?.changed == true }) {
+                throw ChatProblem(String(localized: "\(a)\u{2019}s safety number changed: accept the new safety number first."))
+            }
             try await syncLocked()
             let (claimJSON, missing) = try await claim(addresses)
             if !missing.isEmpty { throw ChatProblem(ChatRecords.unreachable(missing)) }
-            try await postCommit(gid) { try c.add(groupId: gid, claimJson: claimJSON) }
+            var body = ""
+            try await postCommit(gid) { body = try c.add(groupId: gid, claimJson: claimJSON); return body }
+            for a in StaleWords.addresses(of: StaleWords.skipped(inCommitBody: body), claim: claimJSON) { try addSystem(gid, StaleWords.leftOut(a)) }
             var m = meta(gid)
             let before = m.people
             m.people = people(gid)
@@ -774,6 +806,33 @@ final class ChatEngine: @unchecked Sendable {
             for p in props { _ = try await relay.call("POST", "/conversations/\(gid)/proposals", body: p, device: d) }
             var m = meta(gid); m.leaving = true; try putJ(ChatNS.conv, gid, m)
             try addSystem(gid, "You left. The others\u{2019} apps take you out when they next connect.")
+            try flushed()
+        }
+        onChange?([gid], 0)
+    }
+
+    /// Take the old devices (of people who set chat up again) out of the conversation: `removeStale`'s commit,
+    /// posted like any commit.
+    func removeStale(_ gid: String) async throws {
+        try await op {
+            guard let c = client else { throw ChatError.Locked }
+            try await syncLocked()
+            let who = rows().first { $0.gid == gid }?.staleAccounts ?? []
+            try await postCommit(gid) {
+                guard let b = try c.removeStale(groupId: gid) else { throw ChatProblem(String(localized: "There are no old devices in this conversation.")) }
+                return b
+            }
+            try addSystem(gid, who.isEmpty ? "You took the old devices out." : "You took the old devices of \(who.joined(separator: ", ")) out.")
+            try flushed()
+        }
+        onChange?([gid], 0)
+    }
+
+    /// The people's signed device lists asked again (a conversation's people opened): a changed safety number or an
+    /// old device shows.
+    func refreshTrust(_ gid: String) async {
+        _ = try? await op {
+            for a in people(gid) where a != address { try? await fetchTrust(a) }
             try flushed()
         }
         onChange?([gid], 0)

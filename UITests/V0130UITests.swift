@@ -183,6 +183,7 @@ extension HearthUITests {
         typeInto(app, "chatNewAddress", "bob@example.net\ncat@example.net")
         tapButton(app, "chatNewGo")
         XCTAssertTrue(textShown(app, "You started a group with bob@example.net, cat@example.net.", timeout: 20), describe(app))
+        XCTAssertTrue(textShown(app, "bob@example.net has an old device that was left out."), "Bob's stale device left out, in words\n\(describe(app))")
         XCTAssertTrue(textShown(app, "Hi from Cat.", timeout: 20), "Cat joined and wrote\n\(describe(app))")
         XCTAssertTrue(app.navigationBars["Lunch crew"].waitForExistence(timeout: w(10)), "the group's name")
         shot("82-group")
@@ -252,6 +253,32 @@ extension HearthUITests {
         if locked.exists { shot("fail-84-daily") }
         XCTAssertFalse(locked.exists, "once a day: no passcode on the same boot\n\(describe(again))")
         XCTAssertTrue(list.exists || gone.exists, describe(again))
+    }
+
+    /// hearth-chat-core 0.1.1's stale devices: Cat sets chat up again while in a group; the app learns the new safety
+    /// number, takes it, and "Remove old devices" commits the old device out.
+    func test90_chatStaleDevicesOffline() throws {
+        let app = launch(reset: true, extra: Self.demoChat)
+        chatTab(app)
+        chatSetUpWithPin(app, "602913")
+        tapButton(app, "chatNew")
+        app.buttons["Group"].firstMatch.tap()
+        typeInto(app, "chatNewName", "Stale test")
+        typeInto(app, "chatNewAddress", "bob@example.net\ncat@example.net")
+        tapButton(app, "chatNewGo")
+        XCTAssertTrue(textShown(app, "Hi from Cat.", timeout: 25), describe(app))
+        typeInto(app, "chatComposer", "Cat, please set chat up again.")
+        tapButton(app, "chatSend")
+        XCTAssertTrue(element(app, "sentMark").waitForExistence(timeout: w(10)))
+        sleep(3)                                    // Cat's new device and identity, on the made-up relay
+        tapButton(app, "chatInfo")
+        tapButton(app, "verify-cat@example.net")
+        tapButton(app, "acceptNewSafety", timeout: 20)
+        goBack(app)
+        tapButton(app, "chatRemoveStale", timeout: 20)
+        shot("90-stale")
+        goBack(app)
+        XCTAssertTrue(textShown(app, "You took the old devices of cat@example.net out.", timeout: 20), describe(app))
     }
 
     // MARK: live (a real realm; the operator's script runs the other side between the steps)

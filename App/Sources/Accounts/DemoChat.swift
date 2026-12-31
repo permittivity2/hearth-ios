@@ -28,7 +28,7 @@ final class DemoChat: @unchecked Sendable {
 
     private let lock = NSLock()
     private var seq: UInt64 = 0
-    private struct Device { var account: String; var label: String; var kind: String; var revoked = false }
+    private struct Device { var account: String; var label: String; var kind: String; var revoked = false; var created = "2026-12-31T10:00:00Z" }
     private struct Member { var joined: UInt64; var left: UInt64? }
     private struct Group { var epoch: UInt64; var members: [String: Member] }
     private struct Post { var seq: UInt64; var kind: String; var gid: String; var body: String; var sender: String; var epoch: UInt64; var added: [String] = []; var removed: [String] = []; var clientId: String? }
@@ -87,7 +87,11 @@ final class DemoChat: @unchecked Sendable {
             devices[id] = Device(account: me, label: body["label"] as? String ?? "", kind: body["kind"] as? String ?? "cli")
             return ok(["device_id": id])
         case ("GET", "/devices"):
-            return ok(["items": accountDevices(me).map { ["device_id": $0, "label": devices[$0]!.label, "kind": devices[$0]!.kind, "current": $0 == device] }])
+            // the relay's own shape (mailmasker.dev, 2026-12-31): `devices`, removed ones with `revoked_at`
+            return ok(["devices": devices.filter { $0.value.account == me }.sorted { $0.key < $1.key }.map { (id, d) -> [String: Any] in
+                ["device_id": id, "label": d.label, "kind": d.kind, "created_at": d.created, "last_seen_at": d.created,
+                 "revoked_at": d.revoked ? "2026-12-31T11:00:00Z" : NSNull(), "current": id == device]
+            }])
         case ("PUT", "/identity"):
             let (_, e) = dev(); if let e { return e }
             identities[me] = ["identity_key": body["identity_key"] ?? "", "device_list": body["device_list"] ?? "", "updated_at": "2026-12-31T10:00:00Z"]
@@ -194,7 +198,9 @@ final class DemoChat: @unchecked Sendable {
             if method == "DELETE", parts.first == "devices", parts.count == 2 {
                 guard devices[parts[1]]?.account == me else { return err(404, "no such device") }
                 devices[parts[1]]?.revoked = true
-                return ok(["revoked": true])
+                // a removed device is out of every conversation (the relay's cascade)
+                for (gid, var g) in groups where g.members[parts[1]]?.left == nil && g.members[parts[1]] != nil { g.members[parts[1]]?.left = seq; groups[gid] = g }
+                return ok(["device_id": parts[1], "revoked_at": "2026-12-31T11:00:00Z"])
             }
             if method == "POST", parts.first == "requests", parts.count == 3 { return ok(["state": parts[2]]) }
             return err(404, "no such ability: \(method) \(path)")
@@ -248,6 +254,7 @@ final class DemoChat: @unchecked Sendable {
         var cursor = ""
         var answered = Set<String>()
         var greeted = Set<String>()
+        var resetAsked = false
         init(_ a: String) { address = a }
     }
     private let peerQueue = DispatchQueue(label: "hearth.demo.chat.peers")
@@ -279,6 +286,9 @@ final class DemoChat: @unchecked Sendable {
         peerQueue.async { [self] in
             guard !started else { return }
             started = true
+            // Bob set chat up again once already: his first device is still on the relay with key packages, not on his
+            // signed list (a stale device the app's core leaves out of a new group, hearth-chat-core 0.1.1)
+            _ = makePeer(Self.bob)
             guard let bob = makePeer(Self.bob), let cat = makePeer(Self.cat) else { return }
             peers = [Self.bob: bob, Self.cat: cat]
             guard let c = bob.client else { return }
@@ -313,6 +323,8 @@ final class DemoChat: @unchecked Sendable {
                     if p.address == Self.cat && p.greeted.insert(gid).inserted, let m = try? c.sendText(groupId: gid, text: "Hi from Cat.", replyTo: nil) {
                         _ = call(p, "POST", "/conversations/\(gid)/messages", m.bodyJson)
                     }
+                case let .message(_, _, sender, _, _, _, text, _, _, _) where p.address == Self.cat && sender.address == Self.me && (text ?? "").contains("set chat up again"):
+                    p.resetAsked = true
                 case let .message(gid, _, sender, id, _, kind, _, _, _, _):
                     if p.address == Self.bob && sender.address == Self.me && (kind == "text" || kind == "reply") && p.answered.insert(id).inserted,
                        let m = try? c.sendText(groupId: gid, text: "Bob got your message.", replyTo: id) {
@@ -328,6 +340,8 @@ final class DemoChat: @unchecked Sendable {
             }
             if !r.more { break }
         }
+        // Cat sets chat up again: a new device and identity, the old device left on the relay and in the group
+        if p.resetAsked, let fresh = makePeer(Self.cat) { peers[Self.cat] = fresh }
     }
 
     /// Everything the relay holds (what a capture of it would show), for the canary check of the UI tests.
