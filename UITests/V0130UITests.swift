@@ -55,8 +55,7 @@ extension HearthUITests {
         for n in names {
             let b = app.buttons["\(prefix)-animal-\(n)"].firstMatch
             XCTAssertTrue(b.waitForExistence(timeout: w(5)), "no animal \(n)\n\(describe(app))")
-            for _ in 0..<4 where !b.isHittable { app.swipeUp() }
-            b.tap()
+            b.tap()   // a tap scrolls the tile into view (a swipe could scroll the grid's row away)
         }
     }
 

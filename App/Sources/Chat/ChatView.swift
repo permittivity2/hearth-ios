@@ -165,7 +165,7 @@ struct ChatHome: View {
             }
         }
         .background(Theme.background)
-        .task { await chat.start(index: model.index) }
+        .task(id: model.index.has("chat-changes")) { await chat.start(index: model.index) }
     }
 }
 

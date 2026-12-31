@@ -124,7 +124,8 @@ final class ChatModel {
 
     /// The store's state decides the screen: first use, the lock, or chat (within the unlock window: no passcode).
     func start(index: AbilityIndex) async {
-        if !index.abilities.isEmpty && !index.has("chat-changes") {
+        // only where the suite lists its chat relay (an index not known yet: the one line, until it is)
+        if !index.has("chat-changes") {
             phase = .unavailable(ChatView.comingWords); return
         }
         if engine.unlocked { await opened(); return }
