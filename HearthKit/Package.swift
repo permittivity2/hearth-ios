@@ -10,11 +10,16 @@ let package = Package(
         .library(name: "HearthAPI", targets: ["HearthAPI"]),
         .library(name: "HearthAuth", targets: ["HearthAuth"]),
         .library(name: "HearthCache", targets: ["HearthCache"]),
+        .library(name: "HearthChatKit", targets: ["HearthChatKit"]),
     ],
     targets: [
         .target(name: "HearthAPI"),
         .target(name: "HearthAuth", dependencies: ["HearthAPI"]),
         .target(name: "HearthCache", dependencies: ["HearthAPI"]),
-        .testTarget(name: "HearthKitTests", dependencies: ["HearthAPI", "HearthAuth", "HearthCache"], resources: [.copy("Fixtures")]),
+        // chat's logic in plain Swift (the relay calls, the live connection's rules, the sync loop, the passcode
+        // screens' state): no crypto here -- that is the core's (`HearthChat`, linked by the app only), so these
+        // tests run anywhere
+        .target(name: "HearthChatKit", dependencies: ["HearthAPI"]),
+        .testTarget(name: "HearthKitTests", dependencies: ["HearthAPI", "HearthAuth", "HearthCache", "HearthChatKit"], resources: [.copy("Fixtures")]),
     ]
 )

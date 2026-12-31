@@ -55,6 +55,12 @@ public final class HearthClient: Sendable {
 
     // MARK: the core
 
+    /// The current bearer token (a connection the client does not make itself: chat's WebSocket).
+    public func bearerToken() async throws -> String? { try await tokens.accessToken() }
+
+    /// A new bearer token after `failed` was refused (nil: signed out).
+    public func refreshedToken(after failed: String?) async -> String? { await tokens.refreshAfter401(failed: failed) }
+
     /// Sends `request` with the bearer token; on 401 asks the provider for a new token once and sends it again.
     public func perform(_ request: URLRequest, bodyFile: URL? = nil) async throws -> (Data, HTTPURLResponse) {
         var req = request

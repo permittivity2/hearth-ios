@@ -1,0 +1,129 @@
+# Hearth Chat in the app (0.13.0)
+
+The Chat tab is Hearth Chat: end-to-end encrypted conversations (MLS, RFC 9420) with people of the same realm, one to
+one or in groups of up to 50. All the crypto is **hearth-chat-core** (Rust, OpenMLS), the library the web client and
+hearth-cli use too, linked into the app as a Swift package (`import HearthChat`). The realm only stores and forwards
+ciphertext (`docs/chat.md` in the hearth repository: "The promise"). The app talks to the realm's chat relay through
+the API door, `api.<bd>/api/v1/chat/...`, with its own sign-in token, and holds a WebSocket to
+`wss://chat.<bd>/api/live` while chat is open.
+
+> Hearth Chat is alpha software. Use it at your own risk: messages can be lost, and it can change or break without notice.
+
+(The core's `alphaNotice()`, the same constant as the web client's and hearth-cli's, on every chat screen, with "What
+does alpha mean?" opening the web client's page, word for word: `AlphaPage` in HearthChatKit.)
+
+## Building: the core is not in this repository
+
+The core's repository is private and where its release files are served is still to be decided, so the Swift package
+is fetched onto each build machine and never committed (`.gitignore`: `Packages/`):
+
+```sh
+tools/fetch-chat-core.sh            # from ~/hearth-core-art/ios (macmini001), or: tools/fetch-chat-core.sh DIR
+xcodegen generate                   # project.yml names the local package Packages/HearthChat
+```
+
+`tools/chat-core.pin` pins the release (0.1.0, CI run 52993142231): the sha256 of `HearthChat-swiftpm-0.1.0.zip`, the
+XCFramework zip's SwiftPM checksum, both static libraries and the generated bindings; the script checks every one and
+refuses a mismatch. `url=` in the pin (or `HEARTH_CHAT_CORE_URL`) is the placeholder for the download once the files
+are hosted; then the project can point a `binaryTarget(url:checksum:)` at the XCFramework instead. **CI fails at
+`import HearthChat` until then** (the hosted runner has no way to the files).
+
+## The code
+
+| Where | What |
+|---|---|
+| `HearthKit/Sources/HearthChatKit` | chat's logic in plain Swift, tested on any Mac with `swift test`: the relay calls (`ChatTransport` over the API client), the sync loop (`ChatSync`: page, the lists the core asks for, the store written, then the ack), the locked background check (`LockedCheck`), the live connection's rule (`LivePolicy`, `LiveConnection`), the passcode screens' steps (`PasscodeSetup`, `AnimalPicks`), the device's records (`ChatNS`, `StoredMessage`, ...), the alpha page's words |
+| `App/Sources/Chat/ChatEngine.swift` | one device of the account on this phone around the core's `ChatClient` (MLS) and `ChatStore` (the encrypted store): first use, the lock, ingesting pages into records, sending, groups, requests, safety numbers, settings -- the twin of the web client's `engine.js`, same records, same words |
+| `App/Sources/Chat/ChatPlatform.swift` | the phone's halves of the store's key: `EnclaveSecret` (the core's `DeviceSecret`), `AppleBootId` (`BootIdProvider`), the store's folder, the background hint |
+| `App/Sources/Chat/ChatModel.swift` | the screens' state per account, the WebSocket |
+| `App/Sources/Chat/*View*.swift` | the screens; `AnimalIcons.swift` draws the 24 animals from `App/Resources/Chat/animals.json` |
+| `App/Sources/Accounts/DemoChat.swift` | `-HearthDemoChat`: the relay in memory (a port of the core's relay model) with Bob and Cat, two real core devices in the app's process, for the UI tests |
+
+The core's calls block (Argon2id at unlock about a quarter of a second): the engine is no main-actor type, every call
+runs on the concurrency pool, and one operation at a time (`ChatGate`) -- a long poll is held outside the gate, its
+page taken in under it, so 25 seconds of waiting never stop a send.
+
+## Encrypted at rest, on top of iOS's own
+
+- **The store** (`Application Support/chat/<account>.store`): every record -- the MLS state, the cursor, the
+  conversations' names and previews, every message, reactions, verified marks, the search index -- encrypted by the
+  core (XChaCha20-Poly1305) under a data key wrapped by **Argon2id(the Hearth passcode) mixed with the device secret**.
+  The folder is excluded from backups (`isExcludedFromBackup`) and its files are `FileProtectionType.complete`.
+- **The device secret** (`EnclaveSecret`): 32 random bytes per account, kept in a Keychain item
+  `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, never synchronised, **encrypted to a Secure Enclave P-256 key**
+  (ECIES, `eciesEncryptionCofactorVariableIVX963SHA256AESGCM`, the key `.privateKeyUsage`, no user presence); `mix`
+  decrypts it inside the call, answers HMAC-SHA-256 with CryptoKit and overwrites the plain bytes. The Simulator has no
+  enclave: there the item holds the 32 bytes unencrypted (same accessibility), and Chat settings say so ("Encrypted on
+  this phone: with the Keychain (no Secure Enclave here)").
+- **The boot id** (`AppleBootId`): `kern.bootsessionuuid` (else `kern.boottime`). A daily or weekly unlock is bound to
+  it, so the first open after a restart always asks for the passcode. In the Simulator those values are the Mac's, so
+  the Simulator's own launchd (its pid and start time) is added: a reboot of the Simulator counts as a restart.
+- **The background hint** (`ChatHintStore`): the device id and the last cursor, in a Keychain item
+  `AfterFirstUnlockThisDeviceOnly` -- metadata the relay holds anyway, no text -- so the background check can count
+  what waits without opening the store.
+
+## The lock (Gardner's rules)
+
+- **The Hearth passcode** is set at first use (it cannot be skipped): a PIN of 6 digits or more, a passphrase of 12
+  characters or more, or the **animal grid**: 7 to 10 of 24 animals in order, no repeats (the core's
+  `passcodeRules()`), the grid shuffled every time it shows and again when the app comes back to the foreground; a
+  picked tile is marked, the order is never shown. Each animal has its own ground colour and its name under it (its
+  spoken name for VoiceOver); the look-alikes carry an object of their own (gerbil a seed, hamster a wheel, marmot a
+  rock and a mountain, raccoon a mask and ringed tail, badger a shovel, black bear a honey pot), the butterfly blue
+  wings. The strength line is the core's estimate; the warning about forgetting is plain and must be ticked.
+- **When chat asks again**: every open (the default), once a day, or once a week -- and always after the phone
+  restarted. Leaving the foreground locks the store (the keys in memory overwritten); within a daily/weekly window and
+  the same boot it reopens without the passcode. **Lock now** forgets the cached unlock too (the core's `lockHard`).
+- Wrong passcodes: the fifth and later wait longer and longer (shown as "Try again in 30 seconds"); **erase after
+  5/10/20** is off by default; an erased store also removes this phone from the account's chat devices.
+- **Change the passcode** in three steps (current, new, new again); the messages are not re-encrypted, only the key
+  that opens them is wrapped again.
+- Chat's lock is its own: the app's Face ID lock (Settings, off by default) is separate and does not open chat. Face
+  ID for chat was not added (it would need the passcode or a key behind a biometric prompt: not cheap and safe yet).
+
+## Privacy on the screen
+
+- The whole chat screen (and its sheets) is covered while the app is not active -- the app switcher's picture, a
+  call's banner -- and while the screen is recorded or mirrored (`UIScreen.isCaptured`). A screenshot cannot be
+  stopped on iOS.
+- The composer turns autocorrection off and sets no content type; the system keyboard may still learn words typed
+  (a secure field would hide the text from the person too): a known limit.
+- No message text in a log, a notification, the pasteboard (only Copy puts it there: this phone only, gone after two
+  minutes), a URL or a window title. The app logs nothing of chat.
+
+## Delivery
+
+- **The WebSocket** `wss://chat.<bd>/api/live?since=<cursor>` with the bearer token and `X-Hearth-Device`; its
+  `items` frames go through the same sync code as `chat-changes` pages. **The rule for dropped connections** is the web
+  client's and hearth-cli's (`LivePolicy`): a frame at least every 25 s from the relay; none for 60 s and the socket is
+  closed and reopened at once; a change of network (`NWPathMonitor`) or the way back to the foreground catches up with
+  one `chat-changes` and reopens at once (a socket that spoke in the last 30 s is kept); otherwise 1, 2, 4 ... 60 s with
+  jitter; two sockets that never open switch to the long poll (`chat-wait`, through the API) for five minutes.
+- **Every page**: taken in by the core, the lists it asks for fetched (`chat-identity`), the records and the cursor
+  written to the store, and only then acked (`chat-ack`: the relay deletes what every device acked).
+- **In the background** (the app refresh task, about every 15 minutes, iOS's choice): chat is locked then, so nothing
+  is decrypted -- `chat-changes` from the hint's cursor counts what waits, **without an ack and without moving the
+  cursor**, and one content-free notification is raised per new batch: "New message", no sender, no text, its preview
+  hidden on the lock screen too (`interruptionLevel .active`). Only when the person turned "Notify me of new messages"
+  on in Chat settings -- the permission is asked then, never at launch. No push yet (plan DECIDE 1).
+
+## Screens
+
+The conversation list (Chats | Requests, unread counts, the last time, a request badge, search of this phone's
+messages), a thread (bubbles, day separators, reply with a quote, reactions, Copy, a failed send with Send again), a
+request's Accept / Decline / Block, a new chat or a group by exact address (suggestions from the Hearth address book,
+`mail-recipients`; an address that cannot be reached is said plainly), a conversation's people (rename, add, take out,
+leave), the **safety number** (60 digits in twelve groups and a QR code drawn with CoreImage, the verified mark; a
+changed identity shown and accepted), and Chat settings (who may start a chat with me, message requests, the lock,
+the passcode, notifications, this account's chat devices, forget chat on this phone).
+
+## Tests
+
+- `swift test` in HearthKit: `LivePolicyTests` and `LiveConnectionTests` (the rule above with a fake clock and fake
+  sockets: the watchdog at 60 s and no backoff after it, 4403 stops, the long-poll fallback, a wake reopening a stale
+  socket), `ChatSyncTests` (the order ingest, lists, commit, ack; items seen twice; a locked store acks nothing; the
+  locked background check never acks or moves the cursor and notifies once per batch), `ChatPasscodeTests`.
+- UI tests with `-HearthDemoChat` (no realm): test81 (the animal grid, Lock now, a wrong order refused, a relaunch
+  asks again), test82 (Bob's request, messages both ways, a reply and a reaction, a group of three named, the safety
+  number and QR, verified, an unknown address refused), test83 (settings, the three-step passcode change, forget).
+- test85-89: the live run on a real realm, step by step with hearth-cli on another machine.

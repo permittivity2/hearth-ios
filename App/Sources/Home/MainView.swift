@@ -60,7 +60,7 @@ struct MainView: View {
         return TabView(selection: moreTab) {
             ForEach(bar, id: \.self) { id in
                 Tab(TabCatalog.title(id), systemImage: TabCatalog.icon(id), value: id) { TabPage(generation: model.tabGeneration[id, default: 0]) { TabCatalog.view(id) } }
-                    .badge(id == "mail" ? model.mail.inboxUnread : 0)
+                    .badge(id == "mail" ? model.mail.inboxUnread : id == "chat" ? model.chatUnread : 0)
             }
             if !rest.isEmpty {
                 Tab("More", systemImage: "ellipsis.circle", value: "more") { TabPage(generation: moreKey) { PadMore(pages: rest, first: rest.contains(sel) ? sel : nil) } }
@@ -88,7 +88,7 @@ struct MainView: View {
                 TabPage(generation: model.tabGeneration[id, default: 0]) { TabCatalog.view(id) }
                     .tabItem { Label(TabCatalog.title(id), systemImage: TabCatalog.icon(id)) }
                     .tag(id)
-                    .badge(id == "mail" ? model.mail.inboxUnread : 0)
+                    .badge(id == "mail" ? model.mail.inboxUnread : id == "chat" ? model.chatUnread : 0)
             }
             if !rest.isEmpty {
                 TabPage(generation: moreKey) { PhoneMore(pages: rest) }
@@ -210,7 +210,7 @@ struct MoreAwareStack<Content: View>: View {
     }
 }
 
-private struct MoreBarHider: UIViewControllerRepresentable {
+struct MoreBarHider: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> Controller { Controller() }
     func updateUIViewController(_ c: Controller, context: Context) {}
 

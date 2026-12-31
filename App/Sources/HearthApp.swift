@@ -32,6 +32,7 @@ struct HearthApp: App {
         }
         .backgroundTask(.appRefresh(AppConfig.mailCheckTask)) {
             await model.checkMail(notify: true)
+            await model.checkChatLocked()
             await model.flushOutbox()
             await model.scheduleBackgroundCheck()
         }
@@ -52,6 +53,7 @@ extension Appearance {
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        ChatNotifier.register()
         return true
     }
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
@@ -59,6 +61,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     }
     /// A tap on a new-mail notification: its account on screen, its message open (`AppModel.open`).
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        let info = response.notification.request.content.userInfo
+        if info["kind"] as? String == "chat", let account = info["account"] as? String {
+            await MainActor.run { NotificationRouter.shared.chat = account }
+            return
+        }
         guard let route = MailNotificationRoute(userInfo: response.notification.request.content.userInfo) else { return }
         await MainActor.run { NotificationRouter.shared.pending = route }
     }
@@ -70,6 +77,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 final class NotificationRouter {
     static let shared = NotificationRouter()
     var pending: MailNotificationRoute?
+    /// A chat notification's tap: that account's Chat tab.
+    var chat: String?
 }
 
 struct RootView: View {
@@ -79,10 +88,16 @@ struct RootView: View {
     var body: some View {
         content
             .onChange(of: router.pending, initial: true) { _, _ in route() }
+            .onChange(of: router.chat, initial: true) { _, _ in route() }
             .onChange(of: model.phase) { _, _ in route() }
     }
 
     private func route() {
+        if model.phase == .signedIn, let a = router.chat {
+            router.chat = nil
+            model.switchTo(a)
+            model.choose(tab: "chat")
+        }
         guard model.phase == .signedIn, let r = router.pending else { return }
         router.pending = nil
         model.open(r)

@@ -1,0 +1,118 @@
+import Foundation
+import HearthAPI
+
+/// The realm's chat relay as the app reaches it: the API door `api.<bd>/api/v1/chat/...` (`docs/chat.md` "API"),
+/// bodies and answers as the JSON strings hearth-chat-core makes and takes (posted as they are, never re-encoded).
+/// Every call that acts as a device names it in `X-Hearth-Device`. Nothing here logs a body.
+public protocol ChatTransport: Sendable {
+    /// `method` on `/api/v1/chat<path>`; the answer's body. A refusal throws `APIError` with the relay's sentence.
+    func call(_ method: String, _ path: String, query: [URLQueryItem], body: String?, device: String?, timeout: TimeInterval?) async throws -> String
+}
+
+public extension ChatTransport {
+    func call(_ method: String, _ path: String, query: [URLQueryItem] = [], body: String? = nil, device: String? = nil) async throws -> String {
+        try await call(method, path, query: query, body: body, device: device, timeout: nil)
+    }
+}
+
+/// `ChatTransport` over the app's API client (its bearer token, the refresh after a 401).
+public struct RelayTransport: ChatTransport {
+    public let client: HearthClient
+    public init(client: HearthClient) { self.client = client }
+
+    public func call(_ method: String, _ path: String, query: [URLQueryItem], body: String?, device: String?, timeout: TimeInterval?) async throws -> String {
+        var r = client.request(method, "/api/v1/chat" + path, query: query)
+        if let device { r.setValue(device, forHTTPHeaderField: "X-Hearth-Device") }
+        if let body {
+            r.httpBody = Data(body.utf8)
+            r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        r.cachePolicy = .reloadIgnoringLocalCacheData
+        if let timeout { r.timeoutInterval = timeout }
+        let (data, _) = try await client.perform(r)
+        return String(decoding: data, as: UTF8.self)
+    }
+}
+
+/// The relay's answers the app reads itself (the rest goes to the core as it came).
+public enum RelayJSON {
+    public static func object(_ s: String) -> [String: Any] {
+        ((try? JSONSerialization.jsonObject(with: Data(s.utf8))) as? [String: Any]) ?? [:]
+    }
+    public static func string(_ o: [String: Any]) -> String {
+        (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+    }
+    /// A cursor/seq "c1.N" as its number (nil for anything else).
+    public static func seq(_ s: String?) -> Int64? {
+        guard let s, s.hasPrefix("c1."), let n = Int64(s.dropFirst(3)) else { return nil }
+        return n
+    }
+    /// An address as one path segment. `Suite.api` percent-encodes the path itself (URLComponents.path), so only what
+    /// would end the segment is taken out here; encoding `@` here as well made `%2540`, which the relay answered 404.
+    public static func pathComponent(_ s: String) -> String {
+        s.replacingOccurrences(of: "/", with: "").replacingOccurrences(of: "?", with: "").replacingOccurrences(of: "#", with: "")
+    }
+}
+
+/// `chat-lookup`'s answer.
+public struct ChatLookup: Sendable, Equatable {
+    public var address: String
+    public var exists: Bool
+    public var accepts: Bool
+    public var hasIdentity: Bool
+    public var available: Bool?
+    public init(json: String) {
+        let o = RelayJSON.object(json)
+        address = o["address"] as? String ?? ""
+        exists = o["exists"] as? Bool ?? false
+        accepts = o["accepts"] as? Bool ?? false
+        hasIdentity = o["has_identity"] as? Bool ?? false
+        available = o["available"] as? Bool
+    }
+    /// Whether a conversation can be started with it (the web client's rule).
+    public var reachable: Bool { available ?? (exists && accepts && hasIdentity) }
+}
+
+/// `chat-settings`: who may start a chat with the account, message requests.
+public struct ChatSettings: Sendable, Equatable {
+    public enum Who: String, Sendable { case anyone, known }
+    public var whoMayStart: Who
+    public var messageRequests: Bool
+    /// The relay's own words for the two values (`anyone`/`known`, or `anyone_in_realm`/`contacts_or_chatted`).
+    public var longWords: Bool
+    public init(whoMayStart: Who = .anyone, messageRequests: Bool = true, longWords: Bool = false) {
+        self.whoMayStart = whoMayStart; self.messageRequests = messageRequests; self.longWords = longWords
+    }
+    public init(json: String) {
+        let o = RelayJSON.object(json)
+        let w = o["who_may_start"] as? String ?? "anyone"
+        whoMayStart = (w == "known" || w == "contacts_or_chatted") ? .known : .anyone
+        messageRequests = o["message_requests"] as? Bool ?? true
+        longWords = w.contains("_")
+    }
+    /// The body of `chat-settings-set` for a change to `who` and/or `requests`.
+    public func body(who: Who?, requests: Bool?) -> String {
+        var o: [String: Any] = [:]
+        if let who { o["who_may_start"] = longWords ? (who == .known ? "contacts_or_chatted" : "anyone_in_realm") : who.rawValue }
+        if let requests { o["message_requests"] = requests }
+        return RelayJSON.string(o)
+    }
+}
+
+/// One of the account's chat devices (`chat-devices`).
+public struct ChatDeviceRow: Sendable, Equatable, Identifiable {
+    public var id: String
+    public var label: String
+    public var kind: String
+    public var lastSeen: String?
+    public var current: Bool
+    public static func list(_ json: String, me: String?) -> [ChatDeviceRow] {
+        let o = RelayJSON.object(json)
+        let rows = (o["devices"] as? [[String: Any]]) ?? (o["items"] as? [[String: Any]]) ?? []
+        return rows.compactMap { d in
+            guard let id = d["device_id"] as? String else { return nil }
+            return ChatDeviceRow(id: id, label: d["label"] as? String ?? "", kind: d["kind"] as? String ?? "",
+                                 lastSeen: d["last_seen_at"] as? String ?? d["last_seen"] as? String, current: id == me)
+        }
+    }
+}

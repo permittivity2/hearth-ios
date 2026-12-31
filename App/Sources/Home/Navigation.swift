@@ -22,6 +22,7 @@ extension AppModel {
 
     /// The tab `id` on screen, at its root (a route set first opens there instead).
     func choose(tab id: String) {
+        if id == "chat" { chatPath = [] }
         tabGeneration[id, default: 0] += 1
         selectedTab = id
     }

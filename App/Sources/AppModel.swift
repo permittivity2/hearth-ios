@@ -6,6 +6,7 @@ import LocalAuthentication
 import HearthAPI
 import HearthAuth
 import HearthCache
+import HearthChatKit
 
 /// The app's state: signed out (the onboarding), or one or more attached accounts -- each a suite with its session,
 /// API, index, copy on the device and outbox (`AccountContext`) -- one of them active: the one Mail, Drive, Notes and
@@ -79,6 +80,13 @@ final class AppModel {
         didSet { UserDefaults.standard.set(signInMode.rawValue, forKey: SignInMode.key) }
     }
 
+    /// The Chat tab's stack (0.13.0): kept here, so an action can open a conversation; emptied when the tab is chosen.
+    var chatPath: [ChatRoute] = []
+    /// Chat per attached account (`ChatModel`), made when first needed.
+    private var chatModels: [String: ChatModel] = [:]
+    /// The unread count of the active account's chat (the Chat tab's badge).
+    var chatUnread = 0
+
     /// The whole store; each account sees its part (`Cache.scoped`).
     let rootCache: Cache
     let endpoints = OAuthEndpoints()
@@ -112,6 +120,12 @@ final class AppModel {
             for k in UserDefaults.standard.dictionaryRepresentation().keys where k.hasPrefix("tabOrder:") || k.hasPrefix("mailFilter:") || k.hasPrefix("attachmentFolder:") || k.hasPrefix("remoteImages:") || k.hasPrefix("leftOnPhoneAsked:") { UserDefaults.standard.removeObject(forKey: k) }
             try? FileManager.default.removeItem(at: LocalContactsStore.defaultFolder)
             try? FileManager.default.removeItem(at: ImportLedger.defaultFolder)
+            // chat of a fresh install: no store, no Keychain secret, no hint (the Simulator has no enclave key)
+            try? FileManager.default.removeItem(at: ChatFiles.folder)
+            for svc in [EnclaveSecret.service, ChatHintStore.service] {
+                SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: svc] as CFDictionary)
+            }
+            UserDefaults.standard.removeObject(forKey: ChatModel.notifyKey)
         }
         // `-HearthDemoAccounts` (the UI tests, with -HearthSimulateOffline): two attached accounts with copies of their
         // inboxes, nothing asked of a suite
@@ -147,6 +161,10 @@ final class AppModel {
                 let newer = Set(DemoSuiteProtocol.abilities0110.map(\.id))
                 i.abilities = i.abilities.filter { !newer.contains($0.id) } + DemoSuiteProtocol.abilities0110
             }
+            // `-HearthDemoChat`: the chat relay's abilities, answered by `DemoChat`
+            if args.contains("-HearthDemoChat") {
+                i.abilities = i.abilities.filter { !$0.id.hasPrefix("chat-") } + DemoChat.abilities
+            }
             c.put(Cache.indexKey, i)
             var card = c.get(ContactsQueue.cardKey("ann"), as: Contact.self)?.value
             card?.hasPhoto = true
@@ -171,6 +189,8 @@ final class AppModel {
                 guard let self else { return }
                 let was = self.online
                 self.online = path.status == .satisfied
+                // chat's live connection: any change of the path (Wi-Fi <-> cellular, back online) reconnects at once
+                for c in self.chatModels.values { c.networkChanged() }
                 if self.online && !was { await self.flushOutbox() }
             }
         }
@@ -444,6 +464,9 @@ final class AppModel {
     /// with none left, the onboarding.
     func detach(_ id: String, revoke: Bool = true) async {
         guard let ctx = context(id) else { return }
+        // chat on this phone goes with the account: the device leaves the account's chat devices while the token works
+        await chatModel(for: ctx)?.forget()
+        chatModels[id] = nil
         if revoke { await ctx.sessions.revokeAndSignOut() } else { await ctx.sessions.forget() }
         removeLocal(ctx)
     }
@@ -597,6 +620,7 @@ final class AppModel {
 
     func cameToForeground() async {
         guard phase == .signedIn else { return }
+        await chatModel()?.cameToForeground()
         // `-HearthNotifyOnForeground` (the UI tests): the foreground check raises the notification the background one would
         let testNotify = ProcessInfo.processInfo.arguments.contains("-HearthNotifyOnForeground")
         await checkMail(notifyActive: testNotify, notifyOthers: true)
@@ -606,7 +630,49 @@ final class AppModel {
         await scheduleAlarms()
     }
 
-    func wentToBackground() { stopForegroundPoll() }
+    func wentToBackground() {
+        stopForegroundPoll()
+        // chat locks when the app leaves the foreground: the keys in memory go (a daily/weekly unlock stays cached
+        // for this boot); the background task keeps the app awake long enough to write the store
+        let app = UIApplication.shared
+        var bg = UIBackgroundTaskIdentifier.invalid
+        bg = app.beginBackgroundTask { app.endBackgroundTask(bg) }
+        let models = Array(chatModels.values)
+        Task {
+            for c in models { await c.lockForBackground() }
+            app.endBackgroundTask(bg)
+        }
+    }
+
+    // MARK: chat (0.13.0)
+
+    /// The active account's chat (nil before its address is known).
+    func chatModel() -> ChatModel? { active.flatMap { chatModel(for: $0) } }
+
+    func chatModel(for ctx: AccountContext) -> ChatModel? {
+        if let c = chatModels[ctx.id] { return c }
+        guard ctx.address != nil else { return nil }
+        let c = ChatModel(account: ctx, demo: ProcessInfo.processInfo.arguments.contains("-HearthDemoChat"))
+        c.app = self
+        chatModels[ctx.id] = c
+        return c
+    }
+
+    func chatUnreadChanged() { chatUnread = chatModel()?.unread ?? 0 }
+
+    /// The background check of every account's chat while it is locked (it always is in the background): how many
+    /// items wait, from the hint (device + cursor), with no ack and no decryption; one content-free notification
+    /// ("New message") per new batch when the person turned chat notifications on.
+    func checkChatLocked() async {
+        guard UserDefaults.standard.bool(forKey: ChatModel.notifyKey) else { return }
+        for ctx in accounts {
+            guard let hint = ChatHintStore.load(account: ctx.id) else { continue }
+            let check = LockedCheck(relay: RelayTransport(client: ctx.api.client))
+            guard let r = try? await check.run(hint) else { continue }
+            ChatHintStore.save(r.hint, account: ctx.id)
+            if r.notify { await ChatNotifier.post(account: ctx.id) }
+        }
+    }
 
     /// While the app is open, every two minutes: the other accounts' counts and notifications stay current.
     private var foregroundPoll: Task<Void, Never>?
@@ -621,6 +687,27 @@ final class AppModel {
         }
     }
     private func stopForegroundPoll() { foregroundPoll?.cancel(); foregroundPoll = nil }
+}
+
+/// Chat's one notification: "New message" -- never who wrote or what (the background check cannot know: it never
+/// decrypts), its preview hidden on the lock screen too.
+enum ChatNotifier {
+    static let category = "chat"
+    static func register() {
+        let c = UNNotificationCategory(identifier: category, actions: [], intentIdentifiers: [],
+                                       hiddenPreviewsBodyPlaceholder: String(localized: "New message"), options: [])
+        UNUserNotificationCenter.current().setNotificationCategories([c])
+    }
+    static func post(account: String) async {
+        let c = UNMutableNotificationContent()
+        c.title = String(localized: "New message")
+        c.categoryIdentifier = category
+        c.threadIdentifier = "chat"
+        c.interruptionLevel = .active
+        c.sound = .default
+        c.userInfo = ["kind": "chat", "account": account]
+        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "chat-\(account)", content: c, trigger: nil))
+    }
 }
 
 enum Notifier {

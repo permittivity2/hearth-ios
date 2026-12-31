@@ -9,7 +9,8 @@ from Photos or Files -- big files in parts -- new folder, rename, trash, a share
 iOS's share sheet), your notes (search, read as Markdown, edit, new, share the text), your contacts and calendar
 (0.6.0) and a Search tab over everything the suite searches (mail, notes, files, calendar, contacts); each list
 kept on the device so it opens at once; a best-effort check for new mail with a local notification; a Face ID /
-passcode lock; the suite's invite box (0.4.0); a Chat tab kept for chat ("Coming end of Q1 2027 or before"). Native Swift 6 and SwiftUI, iOS 17 or newer, in the
+passcode lock; the suite's invite box (0.4.0); **Hearth Chat** (0.13.0, alpha: end-to-end encrypted, its own
+passcode; `docs/chat.md`). Native Swift 6 and SwiftUI, iOS 17 or newer, in the
 suite's skin -- light, dark, or as the system is (Settings, Appearance; System by default). Apache-2.0.
 
 **Supported devices:** iOS 17.0 or newer (the deployment target); **iOS 18 / iPhone XR** is the oldest phone it is tested for (Gardner's test phone, A12). Newer APIs are used only behind `#available` with a fallback (the compiler holds every call to the iOS 17.0 target): the iPad's top bar with Search as a search tab needs iOS 18 (iOS 17 has the plain tab bar); one iOS 26 refinement of the mail list falls back to the plain list. Hardware is asked at run time: the lock uses Face ID / Touch ID / the passcode as `LAContext` reports (none: the lock is off, Settings says so), the QR scanner only where VisionKit's DataScanner is supported and allowed (else the link is typed or opened), notifications only once allowed. Nothing uses Apple Intelligence, Writing Tools, Live Activities, the Action button, LiDAR or ARKit.
@@ -218,11 +219,30 @@ App Store build, no IPA.
   "not an address" (an older version's `Name <address>` entry) is read again and sent once more; a message shows
   its To and Cc by person (`to_list`/`cc_list` when the suite sends them, else read here), a name with a comma
   whole. test76-80 on iOS 18.6 and 27.3. Parity: Hearth for Android 0.16.0 (the same major, 0).
+- **0.13.0: Hearth Chat** (the Chat tab, **alpha**; `docs/chat.md`): end-to-end encrypted conversations (MLS) with
+  people of the same realm, one to one or groups of up to 50, through **hearth-chat-core** (Rust, OpenMLS; the web
+  client's and hearth-cli's library) linked as a Swift package that is **not in this repository** (private; fetched by
+  `tools/fetch-chat-core.sh`, pinned by sha256 in `tools/chat-core.pin`). The realm stores only ciphertext. On the
+  phone every message, name, reaction and the search index sit in the core's encrypted store under a data key wrapped
+  by Argon2id(**the Hearth passcode**) mixed with a secret kept in the Keychain (this device only) and encrypted to a
+  **Secure Enclave** key; the store is out of backups and `complete`-protected. The passcode is set at first use: a
+  PIN (6+), a passphrase (12+) or **the animal grid** (7 to 10 of 24 animals in order, shuffled every time, drawn like
+  the web client's); chat asks for it every open (default), once a day or once a week, **always after a restart**
+  (the boot id), with growing delays after wrong ones, an optional erase after 5/10/20, Lock now, a three-step change.
+  Requests (accept, decline, block), threads with replies and reactions, new chats and groups by exact address
+  (suggestions from the Hearth address book), rename/add/take out/leave, safety numbers with a QR code and the verified
+  mark, who may start a chat with me, the account's chat devices, forget chat here. Live by a WebSocket at
+  `chat.<bd>/api/live` with the web client's rule for dropped connections (60 s watchdog, backoff 1..60 s with
+  jitter, reconnect at once on a network change or the way back to the foreground, the long poll as fallback); in
+  the background nothing is decrypted: a count without an ack and one notification "New message" (no sender, no
+  text), only when turned on. The alpha notice on every chat screen. test81-83 (offline, with two real core devices
+  in a relay in memory) on iOS 18.6 and 27.3; test85-89 live on mailmasker.dev. Parity: Android has no chat yet
+  (its M2 build is planned; both major 0).
 - **The connect link** `https://account.<bd>/app/connect?u=<email>` and `hearth://connect?bd=<bd>&u=<email>` fill
   the suite and the address; the address goes to the login as `login_hint`. The QR scanner (VisionKit) reads the
   same link. Typing the base domain works too. See `docs/connect-link.md`.
 - **The ability index** `GET /api/v1` is fetched at sign-in and kept: the tabs follow what the suite lists (Chat
-  is always there, a page saying when it comes; the invite box shows when `invites` and `invite-send` are listed), the attach button shows when `mail-send` lists `file`, uploads over 64 MB go
+  is always there: chat where the suite lists its relay, `chat-changes`, else a page saying when it comes; the invite box shows when `invites` and `invite-send` are listed), the attach button shows when `mail-send` lists `file`, uploads over 64 MB go
   in parts when `drive-upload-start|part|finish` are listed, drafts when `mail-drafts` is. Every error on screen is
   the API's own sentence.
 - **On the device**: SwiftData keeps each list's last answer (folders, a folder's newest headers, a message once
@@ -235,9 +255,13 @@ App Store build, no IPA.
 More in `docs/architecture.md`.
 
 ## Building and running in the Simulator
-Requirements: a Mac with Xcode 26 or newer (made with Xcode 27.3) and an iOS Simulator runtime.
+Requirements: a Mac with Xcode 26 or newer (made with Xcode 27.3) and an iOS Simulator runtime, and **the chat core**
+(0.13.0): hearth-chat-core's Swift package is not in this repository -- `tools/fetch-chat-core.sh [DIR]` puts it in
+`Packages/HearthChat` (from `~/hearth-core-art/ios` on macmini001 by default), checked against `tools/chat-core.pin`;
+without it the build stops at `import HearthChat` (CI too, until the files are hosted: `docs/chat.md`).
 
 ```sh
+tools/fetch-chat-core.sh                 # the chat core, sha256-checked
 open Hearth.xcodeproj                    # then Run on an iPhone or iPad simulator
 # or from a terminal:
 xcodebuild -project Hearth.xcodeproj -scheme Hearth \
