@@ -66,35 +66,49 @@ extension HearthUITests {
         }
     }
 
-    /// First use with a PIN (the quickest), every open (or once a day).
-    func chatSetUpWithPin(_ app: XCUIApplication, _ pin: String, daily: Bool = false, expectList: Bool = true) {
-        XCTAssertTrue(element(app, "chatSetupIntro").waitForExistence(timeout: w(20)), "the first-use screen\n\(describe(app))")
+    /// First use with four words: read from the screen (they are text, the test types them back), "I saved them", typed
+    /// once, Set up chat, "Chat is ready", Open chat. Answers the words (for the unlock after a relaunch); when
+    /// `HEARTH_CHAT_WORDS_OUT` names a file (a live run) they are written there for the later steps -- never printed.
+    @discardableResult
+    func chatSetUp(_ app: XCUIApplication, daily: Bool = false, expectList: Bool = true) -> String {
+        XCTAssertTrue(element(app, "strictStep1").waitForExistence(timeout: w(20)), "the first-use screen\n\(describe(app))")
         if element(app, "chatSetupUnknownWhy").exists { print("SETUP-UNKNOWN \(element(app, "chatSetupUnknownWhy").label)") }
-        typeInto(app, "setup-pin", pin, secure: true)
-        tapButton(app, "chatSetupGo")
-        typeInto(app, "confirm-pin", pin, secure: true)
-        if daily {
-            let picker = element(app, "chatSetupWindow")
-            for _ in 0..<4 where !picker.exists || !picker.isHittable { app.swipeUp() }
-            picker.tap()
-            let day = app.buttons["Once a day"].firstMatch
-            XCTAssertTrue(day.waitForExistence(timeout: w(5)), describe(app))
-            day.tap()
-        }
-        tapSwitch(app, "chatSetupAck")
+        let words = element(app, "strictWords").label
+        XCTAssertEqual(words.split(separator: " ").count, 4, "four words on screen")
+        if let out = env["HEARTH_CHAT_WORDS_OUT"], !out.isEmpty { try? words.write(toFile: out, atomically: true, encoding: .utf8) }
+        tapButton(app, "strictSaved")
+        XCTAssertTrue(element(app, "strictStep2").waitForExistence(timeout: w(10)), "step 2\n\(describe(app))")
+        typeInto(app, "strictTyped", words, secure: true)
+        if daily { chooseDaily(app) }
         // the account had chat elsewhere already (a new identity here): its own box to tick
         app.swipeUp()
         if app.switches["chatSetupAckOther"].exists || element(app, "chatSetupAckOther").exists || shownCI(app, "already has chat on another", timeout: 2) {
             tapSwitch(app, "chatSetupAckOther")
         }
         tapButton(app, "chatSetupGo")
-        guard expectList else { return }
+        guard expectList else { return words }
+        XCTAssertTrue(element(app, "chatReady").waitForExistence(timeout: w(30)), "Chat is ready\n\(describe(app))")
+        tapButton(app, "chatReadyDone")
         XCTAssertTrue(element(app, "chatList").waitForExistence(timeout: w(30)), "chat open after first use\n\(describe(app))")
+        return words
+    }
+
+    /// "Options for this phone" opened, "Once a day" chosen.
+    func chooseDaily(_ app: XCUIApplication) {
+        let opt = element(app, "chatSetupOptions")
+        for _ in 0..<4 where !opt.exists { app.swipeUp() }
+        if !element(app, "chatSetupWindow").exists { app.buttons["Options for this phone"].firstMatch.tap() }
+        let picker = element(app, "chatSetupWindow")
+        for _ in 0..<4 where !picker.exists || !picker.isHittable { app.swipeUp() }
+        picker.tap()
+        let day = app.buttons["Once a day"].firstMatch
+        XCTAssertTrue(day.waitForExistence(timeout: w(5)), describe(app))
+        day.tap()
     }
 
     /// Unlocks when the lock shows; answers whether it did (false: chat opened without the passcode, within its window).
     @discardableResult
-    func unlockWithPin(_ app: XCUIApplication, _ pin: String, mustAsk: Bool = true) -> Bool {
+    func unlockWithWords(_ app: XCUIApplication, _ words: String, mustAsk: Bool = true) -> Bool {
         let locked = element(app, "chatLocked"), list = element(app, "chatList")
         let end = Date().addingTimeInterval(w(20))
         while Date() < end && !locked.exists && !list.exists { usleep(300_000) }
@@ -104,17 +118,27 @@ extension HearthUITests {
             if why.exists { print("LIVE-CHAT lock screen: \(why.label)") }
         }
         XCTAssertTrue(locked.waitForExistence(timeout: w(15)), "the lock\n\(describe(app))")
-        typeInto(app, "unlock-pin", pin, secure: true)
+        typeInto(app, "unlock-words", words, secure: true)
         tapButton(app, "chatUnlock")
         if !element(app, "chatList").waitForExistence(timeout: w(30)) { shot("fail-unlock") }
         XCTAssertTrue(element(app, "chatList").exists, "unlocked\n\(describe(app))")
         return true
     }
 
+    /// Forget chat on this phone from the settings (the confirmation's button).
+    func chatForget(_ app: XCUIApplication) {
+        tapButton(app, "chatSettings")
+        tapButton(app, "chatForget")
+        let forget = app.buttons["Forget"].firstMatch
+        XCTAssertTrue(forget.waitForExistence(timeout: w(5)))
+        forget.tap()
+    }
+
     // MARK: offline
 
-    /// First use with the animal grid (7 picks, in order, entered twice), the alpha page, Lock now, a wrong order
-    /// refused, the right one, and a relaunch asking again (every open).
+    /// First use with the ten animals (More options: in order, entered twice), the alpha page, Lock now, a wrong order
+    /// refused, the right one, and a relaunch asking again (every open). The words are the default: no PIN, no kind
+    /// picker, nothing of 7 to 9 animals.
     func test81_chatAnimalsAndLockOffline() throws {
         let app = launch(reset: true, extra: Self.demoChat)
         chatTab(app)
@@ -124,18 +148,23 @@ extension HearthUITests {
         XCTAssertTrue(textShown(app, "What may go wrong"))
         shot("81-alpha-page")
         goBack(app)
-        XCTAssertTrue(element(app, "chatSetupIntro").waitForExistence(timeout: w(10)))
-        app.buttons["Animals"].firstMatch.tap()
-        let seven = ["owl", "frog", "dog", "water-buffalo", "camel-spider", "marmot", "gerbil"]
-        pickAnimals(app, "setup", seven)
-        XCTAssertTrue(waitLabel(element(app, "setup-animal-count"), contains: "7 picked"))
-        XCTAssertTrue(textShown(app, "Strength:"), "the strength line")
+        XCTAssertTrue(element(app, "strictStep1").waitForExistence(timeout: w(10)))
+        XCTAssertFalse(app.buttons["PIN"].exists || app.segmentedControls.count > 0, "no PIN, no choice of kind")
+        // More options -> ten animals
+        let more = element(app, "strictMore")
+        for _ in 0..<5 where !more.exists || !more.isHittable { app.swipeUp() }
+        app.buttons["More options"].firstMatch.tap()
+        tapButton(app, "strictAnimals")
+        let ten = ["owl", "frog", "dog", "water-buffalo", "camel-spider", "marmot", "gerbil", "cat", "snake", "lion"]
+        pickAnimals(app, "setup", ten)
+        XCTAssertTrue(waitLabel(element(app, "setup-animal-count"), contains: "10 picked"))
         shot("81-animal-grid")
         tapButton(app, "chatSetupGo")
-        XCTAssertTrue(element(app, "chatSetupConfirmWords").waitForExistence(timeout: w(5)))
-        pickAnimals(app, "confirm", seven)
-        tapSwitch(app, "chatSetupAck")
+        XCTAssertTrue(element(app, "strictAnimalsBody").waitForExistence(timeout: w(5)))
+        pickAnimals(app, "confirm", ten)
         tapButton(app, "chatSetupGo")
+        XCTAssertTrue(element(app, "chatReady").waitForExistence(timeout: w(30)), "Chat is ready\n\(describe(app))")
+        tapButton(app, "chatReadyDone")
         XCTAssertTrue(element(app, "chatList").waitForExistence(timeout: w(30)), "chat open\n\(describe(app))")
         // Bob's request arrives (the made-up realm's other person)
         XCTAssertTrue(app.buttons["Requests (1)"].waitForExistence(timeout: w(20)), "Bob's message request\n\(describe(app))")
@@ -143,10 +172,10 @@ extension HearthUITests {
         tapButton(app, "chatLockNow")
         XCTAssertTrue(element(app, "chatLocked").waitForExistence(timeout: w(10)))
         XCTAssertTrue(textShown(app, "You locked chat."))
-        pickAnimals(app, "unlock", ["frog", "owl", "dog", "water-buffalo", "camel-spider", "marmot", "gerbil"])
+        pickAnimals(app, "unlock", ["frog", "owl", "dog", "water-buffalo", "camel-spider", "marmot", "gerbil", "cat", "snake", "lion"])
         tapButton(app, "chatUnlock")
-        XCTAssertTrue(textShown(app, "That is not the passcode."), "the wrong order is refused\n\(describe(app))")
-        pickAnimals(app, "unlock", seven)
+        XCTAssertTrue(textShown(app, "That is not your Hearth passcode."), "the wrong order is refused\n\(describe(app))")
+        pickAnimals(app, "unlock", ten)
         tapButton(app, "chatUnlock")
         XCTAssertTrue(element(app, "chatList").waitForExistence(timeout: w(20)), "the right order opens\n\(describe(app))")
         // every open (the default): a new launch asks again
@@ -162,7 +191,7 @@ extension HearthUITests {
     func test82_chatRequestMessagesGroupOffline() throws {
         let app = launch(reset: true, extra: Self.demoChat)
         chatTab(app)
-        chatSetUpWithPin(app, "402917")
+        chatSetUp(app)
         let req = app.buttons["Requests (1)"].firstMatch
         XCTAssertTrue(req.waitForExistence(timeout: w(20)), describe(app))
         req.tap()
@@ -215,45 +244,37 @@ extension HearthUITests {
         XCTAssertTrue(textShown(app, "no one there can be reached by chat", timeout: 15), describe(app))
     }
 
-    /// Settings: who may start a chat, message requests, the lock window, the passcode changed in three steps (to a
-    /// passphrase), Lock now and the new passcode, and Forget chat on this phone back to first use.
+    /// Settings: who may start a chat, message requests, the lock (no "Change the passcode": the words are Hearth's),
+    /// Lock now and the words typed with other case and hyphens, and Forget chat on this phone back to first use.
     func test83_chatSettingsPasscodeForgetOffline() throws {
         let app = launch(reset: true, extra: Self.demoChat)
         chatTab(app)
-        chatSetUpWithPin(app, "730194")
+        let words = chatSetUp(app)
         tapButton(app, "chatSettings")
         XCTAssertTrue(element(app, "chatWhoMayStart").waitForExistence(timeout: w(10)), describe(app))
+        XCTAssertFalse(app.buttons["chatChangePasscode"].exists, "no change of passcode: the words are generated")
         tapSwitch(app, "chatNotify")
         allowNotifications()
-        tapButton(app, "chatChangePasscode")
-        typeInto(app, "old-pin", "730194", secure: true)
-        tapButton(app, "changeNext")
-        app.buttons["Passphrase"].firstMatch.tap()
-        typeInto(app, "new-passphrase", "seven green kites over the bay", secure: true)
-        tapButton(app, "changeNext")
-        typeInto(app, "new2-passphrase", "seven green kites over the bay", secure: true)
-        tapButton(app, "changeNext")
-        XCTAssertTrue(shownCI(app, "The new passcode is in place.", timeout: 20), "the new passcode\n\(describe(app))")
         shot("83-settings")
         goBack(app)
         tapButton(app, "chatLockNow")
         XCTAssertTrue(element(app, "chatLocked").waitForExistence(timeout: w(10)))
-        typeInto(app, "unlock-passphrase", "seven green kites over the bay", secure: true)
+        // a wrong word (a word of the list that is not theirs) is refused; the right ones, shouted and hyphenated, open
+        typeInto(app, "unlock-words", "abacus zoning hurry mango", secure: true)
         tapButton(app, "chatUnlock")
-        XCTAssertTrue(element(app, "chatList").waitForExistence(timeout: w(20)), "the new passphrase opens\n\(describe(app))")
-        tapButton(app, "chatSettings")
-        tapButton(app, "chatForget")
-        let forget = app.buttons["Forget"].firstMatch
-        XCTAssertTrue(forget.waitForExistence(timeout: w(5)))
-        forget.tap()
-        XCTAssertTrue(element(app, "chatSetupIntro").waitForExistence(timeout: w(20)), "back to first use\n\(describe(app))")
+        XCTAssertTrue(textShown(app, "That is not your Hearth passcode."), "wrong words refused\n\(describe(app))")
+        typeInto(app, "unlock-words", words.uppercased().replacingOccurrences(of: " ", with: "-"), secure: true)
+        tapButton(app, "chatUnlock")
+        XCTAssertTrue(element(app, "chatList").waitForExistence(timeout: w(20)), "the words typed any way open\n\(describe(app))")
+        chatForget(app)
+        XCTAssertTrue(element(app, "strictStep1").waitForExistence(timeout: w(20)), "back to first use\n\(describe(app))")
     }
 
     /// Once a day: a relaunch on the same boot opens without the passcode; Lock now asks again whatever the window.
     func test84_chatDailyWindowOffline() throws {
         let app = launch(reset: true, extra: Self.demoChat)
         chatTab(app)
-        chatSetUpWithPin(app, "915372", daily: true)
+        chatSetUp(app, daily: true)
         app.terminate()
         let again = launch(extra: Self.demoChat)
         chatTab(again)
@@ -272,7 +293,7 @@ extension HearthUITests {
     func test90_chatStaleDevicesOffline() throws {
         let app = launch(reset: true, extra: Self.demoChat)
         chatTab(app)
-        chatSetUpWithPin(app, "602913")
+        chatSetUp(app)
         tapButton(app, "chatNew")
         app.buttons["Group"].firstMatch.tap()
         typeInto(app, "chatNewName", "Stale test")
@@ -308,21 +329,21 @@ extension HearthUITests {
         for _ in 0..<6 where !app.buttons["chatSetupCheckAgain"].exists { app.swipeDown() }
         tapButton(app, "chatSetupCheckAgain")
         XCTAssertTrue(waitGone(element(app, "chatSetupUnknown")), "the realm answered: setup may go on")
-        chatSetUpWithPin(app, "481920")
+        chatSetUp(app)
     }
 
     /// Forget while the realm cannot be reached: erased here, said truthfully, the removal kept and sent later.
     func test92_chatForgetWhileRealmDownOffline() throws {
         let app = launch(reset: true, extra: Self.demoChat + ["-HearthDemoChatDeleteDown"])
         chatTab(app)
-        chatSetUpWithPin(app, "550913")
+        chatSetUp(app)
         tapButton(app, "chatSettings")
         tapButton(app, "chatForget")
         let forget = app.buttons["Forget"].firstMatch
         XCTAssertTrue(forget.waitForExistence(timeout: w(5)))
         XCTAssertTrue(shownCI(app, "as soon as the realm can be reached"), "the dialog says what will happen")
         forget.tap()
-        XCTAssertTrue(element(app, "chatSetupIntro").waitForExistence(timeout: w(20)), describe(app))
+        XCTAssertTrue(element(app, "strictStep1").waitForExistence(timeout: w(20)), describe(app))
         XCTAssertTrue(shownCI(app, "still listed among your chat devices", timeout: 10), "said plainly\n\(describe(app))")
         shot("92-pending")
         XCTAssertTrue(shownCI(app, "is still listed on your account", timeout: 5), "the removal waits\n\(describe(app))")
@@ -337,18 +358,18 @@ extension HearthUITests {
     func test93_chatKeyGoneOffline() throws {
         let app = launch(reset: true, extra: Self.demoChat)
         chatTab(app)
-        chatSetUpWithPin(app, "773018")
+        let words = chatSetUp(app)
         app.terminate()
         let again = launch(extra: Self.demoChat + ["-HearthDemoChatDropSecret"])
         chatTab(again)
         XCTAssertTrue(element(again, "chatLocked").waitForExistence(timeout: w(20)), describe(again))
-        typeInto(again, "unlock-pin", "773018", secure: true)
+        typeInto(again, "unlock-words", words, secure: true)
         tapButton(again, "chatUnlock")
         XCTAssertTrue(element(again, "chatUnreadable").waitForExistence(timeout: w(20)), "not \"That is not the passcode\"\n\(describe(again))")
         XCTAssertFalse(shownCI(again, "That is not the passcode", timeout: 1))
         shot("93-unreadable")
         tapButton(again, "chatSetUpAgain")
-        XCTAssertTrue(element(again, "chatSetupIntro").waitForExistence(timeout: w(20)), describe(again))
+        XCTAssertTrue(element(again, "strictStep1").waitForExistence(timeout: w(20)), describe(again))
     }
 
     // MARK: 0.13.1 (hearth-chat-core 0.1.2, hearthd 0.144.0)
@@ -357,13 +378,9 @@ extension HearthUITests {
     func test95_chatIdentityCodeOffline() throws {
         let app = launch(reset: true, extra: Self.demoChat + ["-HearthDemoChat2FA"])
         chatTab(app)
-        chatSetUpWithPin(app, "640812")
-        tapButton(app, "chatSettings")
-        tapButton(app, "chatForget")
-        let forget = app.buttons["Forget"].firstMatch
-        XCTAssertTrue(forget.waitForExistence(timeout: w(5)))
-        forget.tap()
-        chatSetUpWithPin(app, "640812", expectList: false)
+        chatSetUp(app)
+        chatForget(app)
+        chatSetUp(app, expectList: false)
         XCTAssertTrue(element(app, "chatCode").waitForExistence(timeout: w(30)), "the code box\n\(describe(app))")
         XCTAssertTrue(shownCI(app, "needs a code"))
         typeInto(app, "chatCode", "000000")
@@ -380,7 +397,7 @@ extension HearthUITests {
     func test96_chatReplacedWelcomeOffline() throws {
         let app = launch(reset: true, extra: Self.demoChat)
         chatTab(app)
-        chatSetUpWithPin(app, "318274")
+        chatSetUp(app)
         let req = app.buttons["Requests (1)"].firstMatch
         XCTAssertTrue(req.waitForExistence(timeout: w(20)), describe(app))
         req.tap()
@@ -400,12 +417,12 @@ extension HearthUITests {
     func test97_chatRollbackRefusedOffline() throws {
         var app = launch(reset: true, extra: Self.demoChat + ["-HearthDemoChatSnapshot"])
         chatTab(app)
-        chatSetUpWithPin(app, "905126")
+        let words = chatSetUp(app)
         // the copy is taken when the app first goes to the background (the store written as it locks)
         XCUIDevice.shared.press(.home)
         sleep(3)
         app.activate()
-        unlockWithPin(app, "905126")
+        unlockWithWords(app, words)
         // the store moves on past the copy: Bob's request accepted
         let req = app.buttons["Requests (1)"].firstMatch
         XCTAssertTrue(req.waitForExistence(timeout: w(20)), describe(app))
@@ -418,14 +435,113 @@ extension HearthUITests {
         chatTab(app)
         let locked = element(app, "chatLocked"), tampered = element(app, "chatTampered")
         if !tampered.waitForExistence(timeout: w(10)) && locked.exists {
-            typeInto(app, "unlock-pin", "905126", secure: true)
+            typeInto(app, "unlock-words", words, secure: true)
             tapButton(app, "chatUnlock")
         }
         if !tampered.waitForExistence(timeout: w(20)) { shot("fail-97") }
         XCTAssertTrue(tampered.exists, "the older copy refused\n\(describe(app))")
         shot("97-tampered")
         tapButton(app, "chatSetUpAgainTampered")
-        XCTAssertTrue(element(app, "chatSetupIntro").waitForExistence(timeout: w(20)))
+        XCTAssertTrue(element(app, "strictStep1").waitForExistence(timeout: w(20)))
+    }
+
+    // MARK: chat release 1 (0.14.0): the strict setup and the reset
+
+    /// The strict setup's screens: four words large and hideable, Save and Print, "I saved them" without scrolling, a
+    /// wrong typing refused in the deck's sentence, the right one (hyphens and capitals) accepted, Chat is ready.
+    func test100_strictSetupScreensOffline() throws {
+        let app = launch(reset: true, extra: Self.demoChat)
+        chatTab(app)
+        XCTAssertTrue(element(app, "strictStep1").waitForExistence(timeout: w(20)), describe(app))
+        XCTAssertTrue(textShown(app, "These four words are the only key to your chats. Hearth cannot reset them."))
+        XCTAssertTrue(app.buttons["I saved them"].isHittable, "the button is in view without scrolling\n\(describe(app))")
+        XCTAssertTrue(app.buttons["Save to password manager"].exists && app.buttons["Print recovery sheet"].exists)
+        let words = element(app, "strictWords").label
+        XCTAssertEqual(words.split(separator: " ").count, 4)
+        shot("100-words")
+        // one tap hides them, one shows them
+        tapButton(app, "strictToggle")
+        XCTAssertTrue(waitLabel(element(app, "strictWords"), contains: "hidden"), describe(app))
+        shot("100-hidden")
+        tapButton(app, "strictToggle")
+        XCTAssertEqual(element(app, "strictWords").label, words)
+        // the print sheet opens (the system's), and is cancelled
+        tapButton(app, "strictPrint")
+        let page = app.staticTexts["Page 1 of 1"].firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: w(15)), "the system's print sheet, one page of the recovery sheet\n\(describe(app))")
+        shot("100-print")
+        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(waitGone(page), "the print sheet is put away")
+        XCTAssertTrue(element(app, "strictStep1").waitForExistence(timeout: w(10)), describe(app))
+        // Save to password manager: copied, said so; the Passwords app may come forward, the test returns
+        tapButton(app, "strictSave")
+        app.activate()
+        XCTAssertTrue(element(app, "strictSaveNote").waitForExistence(timeout: w(10)), "the note about the clipboard\n\(describe(app))")
+        // step 2
+        tapButton(app, "strictSaved")
+        XCTAssertTrue(element(app, "strictStep2").waitForExistence(timeout: w(10)))
+        typeInto(app, "strictTyped", "abacus zoning hurry mango", secure: true)
+        tapButton(app, "chatSetupGo")
+        XCTAssertTrue(textShown(app, "Those are not the same words. Look again."), "the deck's sentence\n\(describe(app))")
+        shot("100-mismatch")
+        // the right words, any case, hyphens between
+        let field = element(app, "strictTyped")
+        field.tap()
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 40))
+        field.typeText(words.uppercased().replacingOccurrences(of: " ", with: "-"))
+        tapButton(app, "chatSetupGo")
+        XCTAssertTrue(element(app, "chatReady").waitForExistence(timeout: w(30)), "Chat is ready\n\(describe(app))")
+        shot("100-ready")
+        tapButton(app, "chatReadyDone")
+        XCTAssertTrue(element(app, "chatList").waitForExistence(timeout: w(30)), describe(app))
+    }
+
+    /// A chat store from the alpha (nothing recorded beside it): never opened -- the reset screen, the store and the phone's
+    /// own secret gone (the probe line), then the strict setup with new words.
+    func test101_resetOfAnAlphaStoreOffline() throws {
+        let probe = "-HearthDemoChatProbe"
+        var app = launch(reset: true, extra: Self.demoChat + [probe])
+        chatTab(app)
+        let first = chatSetUp(app)
+        app.terminate()
+        app = launch(extra: Self.demoChat + [probe, "-HearthDemoChatForgetEpoch"])
+        chatTab(app)
+        XCTAssertTrue(element(app, "chatReset").waitForExistence(timeout: w(20)), "the reset screen\n\(describe(app))")
+        XCTAssertEqual(element(app, "chatReset").label, "Chat has been reset. Set it up again.")
+        XCTAssertEqual(element(app, "chatResetProbe").label, "store:gone secret:gone hint:gone epoch:gone floor:gone session:gone", "everything local erased")
+        shot("101-reset")
+        tapButton(app, "chatResetGo")
+        XCTAssertTrue(element(app, "strictStep1").waitForExistence(timeout: w(20)), "the strict setup\n\(describe(app))")
+        XCTAssertNotEqual(element(app, "strictWords").label, first, "new words")
+        chatSetUp(app)
+    }
+
+    /// The relay was reset since the phone was set up (its epoch is higher): the same reset.
+    func test102_resetByTheRelaysEpochOffline() throws {
+        var app = launch(reset: true, extra: Self.demoChat)
+        chatTab(app)
+        chatSetUp(app)
+        app.terminate()
+        app = launch(extra: Self.demoChat + ["-HearthDemoChatProbe", "-HearthDemoChatEpoch", "2"])
+        chatTab(app)
+        XCTAssertTrue(element(app, "chatReset").waitForExistence(timeout: w(20)), "epoch 2 > 1\n\(describe(app))")
+        XCTAssertEqual(element(app, "chatResetProbe").label, "store:gone secret:gone hint:gone epoch:gone floor:gone session:gone")
+        tapButton(app, "chatResetGo")
+        XCTAssertTrue(element(app, "strictStep1").waitForExistence(timeout: w(20)), describe(app))
+        // set up again: the device is added with setup_epoch 2 (the relay takes no other)
+        chatSetUp(app)
+    }
+
+    /// The relay has no chat identity for an account this phone thinks is set up (and knows no device of it): the same reset.
+    func test103_resetWhenTheRelayLostTheIdentityOffline() throws {
+        var app = launch(reset: true, extra: Self.demoChat)
+        chatTab(app)
+        chatSetUp(app)
+        app.terminate()
+        app = launch(extra: Self.demoChat + ["-HearthDemoChatProbe", "-HearthDemoChatNewRelay"])
+        chatTab(app)
+        XCTAssertTrue(element(app, "chatReset").waitForExistence(timeout: w(20)), "no identity on the relay\n\(describe(app))")
+        XCTAssertEqual(element(app, "chatResetProbe").label, "store:gone secret:gone hint:gone epoch:gone floor:gone session:gone")
     }
 
     // MARK: live (a real realm; the operator's script runs the other side between the steps)
@@ -444,17 +560,18 @@ extension HearthUITests {
         return app
     }
 
-    /// Step 1: first use on the phone (the PIN from the environment), the device published.
+    /// Step 1: first use on the phone (its four words are written to `HEARTH_CHAT_WORDS_OUT`), the device published. The
+    /// later steps read them from `HEARTH_CHAT_PIN` (the name kept: the operator's script puts the words there).
     func test85_liveChatSetup() throws {
         let app = try liveChat()
-        chatSetUpWithPin(app, chatPin!, daily: true)
+        chatSetUp(app, daily: true)
         shot("85-live-setup")
     }
 
     /// Step 2 (after the peer started a chat and wrote): unlock, the request, accept, read the peer's words, answer.
     func test86_liveChatRequestAndAnswer() throws {
         let app = try liveChat()
-        let asked = unlockWithPin(app, chatPin!, mustAsk: false)
+        let asked = unlockWithWords(app, chatPin!, mustAsk: false)
         print("LIVE-CHAT relaunch within the day, same boot: passcode asked = \(asked)")
         let peer = chatPeer!
         let req = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Requests (")).firstMatch
@@ -474,7 +591,7 @@ extension HearthUITests {
     /// Step 3 (after the peer answered): the answer arrives live; the phone starts a group of three.
     func test87_liveChatLiveAndGroup() throws {
         let app = try liveChat()
-        unlockWithPin(app, chatPin!, mustAsk: false)
+        unlockWithWords(app, chatPin!, mustAsk: false)
         XCTAssertTrue(waitLabel(element(app, "chatLive"), contains: "Live", timeout: 30), "the WebSocket is live\n\(describe(app))")
         let row = element(app, "conv-\(chatPeer!)")
         XCTAssertTrue(row.waitForExistence(timeout: w(20)))
@@ -497,7 +614,7 @@ extension HearthUITests {
     /// operator compares it with the peer's own).
     func test88_liveChatGroupAndSafety() throws {
         let app = try liveChat()
-        let asked = unlockWithPin(app, chatPin!, mustAsk: false)
+        let asked = unlockWithWords(app, chatPin!, mustAsk: false)
         print("LIVE-CHAT relaunch within the day, same boot: passcode asked = \(asked)")
         let row = element(app, "conv-Trio \(chatWords!)")
         XCTAssertTrue(row.waitForExistence(timeout: w(30)), describe(app))
@@ -518,10 +635,10 @@ extension HearthUITests {
         XCTAssertTrue(element(app, "chatLocked").waitForExistence(timeout: w(20)), "asked after the restart\n\(describe(app))")
         XCTAssertFalse(element(app, "chatList").exists, "nothing of chat before the passcode")
         print("LIVE-CHAT after a restart of the Simulator (window once a day): passcode asked = true")
-        unlockWithPin(app, chatPin!)
+        unlockWithWords(app, chatPin!)
         tapButton(app, "chatLockNow")
         XCTAssertTrue(element(app, "chatLocked").waitForExistence(timeout: w(10)))
-        unlockWithPin(app, chatPin!)
+        unlockWithWords(app, chatPin!)
         shot("89-live-after-restart")
     }
 
@@ -529,15 +646,15 @@ extension HearthUITests {
     /// again as the same account (the existing identity's box ticked).
     func test94_liveChatForgetAndSetUpAgain() throws {
         let app = try liveChat()
-        unlockWithPin(app, chatPin!, mustAsk: false)
+        unlockWithWords(app, chatPin!, mustAsk: false)
         tapButton(app, "chatSettings")
         tapButton(app, "chatForget")
         let forget = app.buttons["Forget"].firstMatch
         XCTAssertTrue(forget.waitForExistence(timeout: w(5)))
         forget.tap()
-        XCTAssertTrue(element(app, "chatSetupIntro").waitForExistence(timeout: w(20)), describe(app))
+        XCTAssertTrue(element(app, "strictStep1").waitForExistence(timeout: w(20)), describe(app))
         XCTAssertFalse(shownCI(app, "still listed", timeout: 2), "the realm answered: nothing pending")
-        chatSetUpWithPin(app, chatPin!, daily: true)
+        chatSetUp(app, daily: true)
         shot("94-live-set-up-again")
     }
 
@@ -566,14 +683,14 @@ extension HearthUITests {
     func test98_liveIdentityCode() throws {
         guard env["HEARTH_CHAT_TOTP_FILE"] != nil else { throw XCTSkip("no second factor configured") }
         let app = try liveChat()
-        unlockWithPin(app, chatPin!, mustAsk: false)
+        unlockWithWords(app, chatPin!, mustAsk: false)
         tapButton(app, "chatSettings")
         tapButton(app, "chatForget")
         let forget = app.buttons["Forget"].firstMatch
         XCTAssertTrue(forget.waitForExistence(timeout: w(5)))
         forget.tap()
-        XCTAssertTrue(element(app, "chatSetupIntro").waitForExistence(timeout: w(20)), describe(app))
-        chatSetUpPinUntilCode(app, chatPin!)
+        XCTAssertTrue(element(app, "strictStep1").waitForExistence(timeout: w(20)), describe(app))
+        chatSetUpUntilCode(app)
         XCTAssertTrue(element(app, "chatCode").waitForExistence(timeout: w(30)), "the realm asked for a code\n\(describe(app))")
         print("LIVE-CHAT identity replacement asked for a code: \(element(app, "chatCodeWords").label.prefix(60))")
         typeInto(app, "chatCode", "000000")
@@ -589,16 +706,12 @@ extension HearthUITests {
         shot("98-live-code")
     }
 
-    func chatSetUpPinUntilCode(_ app: XCUIApplication, _ pin: String) {
-        typeInto(app, "setup-pin", pin, secure: true)
-        tapButton(app, "chatSetupGo")
-        typeInto(app, "confirm-pin", pin, secure: true)
-        let picker = element(app, "chatSetupWindow")
-        for _ in 0..<4 where !picker.exists || !picker.isHittable { app.swipeUp() }
-        picker.tap()
-        let day = app.buttons["Once a day"].firstMatch
-        if day.waitForExistence(timeout: w(5)) { day.tap() }
-        tapSwitch(app, "chatSetupAck")
+    func chatSetUpUntilCode(_ app: XCUIApplication) {
+        let words = element(app, "strictWords").label
+        if let out = env["HEARTH_CHAT_WORDS_OUT"], !out.isEmpty { try? words.write(toFile: out, atomically: true, encoding: .utf8) }
+        tapButton(app, "strictSaved")
+        typeInto(app, "strictTyped", words, secure: true)
+        chooseDaily(app)
         if app.switches["chatSetupAckOther"].exists || element(app, "chatSetupAckOther").exists { tapSwitch(app, "chatSetupAckOther") }
         tapButton(app, "chatSetupGo")
     }
@@ -607,7 +720,7 @@ extension HearthUITests {
     /// the removal, so nothing needs confirming).
     func test99_liveAddedBack() throws {
         let app = try liveChat()
-        unlockWithPin(app, chatPin!, mustAsk: false)
+        unlockWithWords(app, chatPin!, mustAsk: false)
         let row = element(app, "conv-\(chatPeer!)")
         XCTAssertTrue(row.waitForExistence(timeout: w(30)), describe(app))
         row.tap()

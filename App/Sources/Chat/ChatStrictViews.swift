@@ -97,6 +97,16 @@ struct ChatSetupView: View {
             }
         }
         .hearthList()
+        // "I saved them" stays in view whatever the text size: pinned above the tab bar, the form scrolls behind it
+        .safeAreaInset(edge: .bottom) {
+            if !animalMode, let s = strict, s.step == .show {
+                Button { strict?.saved() } label: { Text(StrictWords.oneNext).frame(maxWidth: .infinity).padding(.vertical, 4) }
+                    .buttonStyle(.borderedProminent).tint(Theme.accent)
+                    .padding(.horizontal, 20).padding(.vertical, 10)
+                    .background(.bar)
+                    .accessibilityIdentifier("strictSaved")
+            }
+        }
         .onAppear { if strict == nil && !animalMode { generate() } }
     }
 
@@ -110,10 +120,10 @@ struct ChatSetupView: View {
     @ViewBuilder
     private func stepOne(_ s: StrictSetup) -> some View {
         Section {
-            Text(StrictWords.oneTitle).font(.title2.bold()).accessibilityIdentifier("strictStep1")
-            Text(StrictWords.oneBody).accessibilityIdentifier("strictBody")
-        }
-        Section {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(StrictWords.oneTitle).font(.title2.bold()).accessibilityIdentifier("strictStep1")
+                Text(StrictWords.oneBody).accessibilityIdentifier("strictBody")
+            }
             WordsCard(words: s.words, revealed: s.revealed)
             Button(s.revealed ? "Hide the words" : "Show the words") { strict?.revealed.toggle() }
                 .accessibilityIdentifier("strictToggle")
@@ -125,12 +135,7 @@ struct ChatSetupView: View {
             Button { printSheet(s) } label: { Label(StrictWords.onePrint, systemImage: "printer") }
                 .accessibilityIdentifier("strictPrint")
         }
-        Section {
-            Button { strict?.saved() } label: { Text(StrictWords.oneNext).frame(maxWidth: .infinity) }
-                .buttonStyle(.borderedProminent).tint(Theme.accent)
-                .listRowBackground(Color.clear)
-                .accessibilityIdentifier("strictSaved")
-        } footer: {
+        Section {} footer: {
             Text("Hearth keeps these words nowhere: not in Hearth Notes, not on \(chat.baseDomain), not in a backup. Each phone or browser you use is a device of its own.")
         }
         Section {
@@ -310,7 +315,7 @@ struct WordsCard: View {
                 HStack(spacing: 12) {
                     Text("\(i + 1)").font(.callout.monospacedDigit()).foregroundStyle(Theme.secondaryText).frame(width: 22, alignment: .trailing)
                     Text(revealed ? w : String(repeating: "\u{2022}", count: max(5, w.count)))
-                        .font(.system(.title, design: .rounded).weight(.semibold))
+                        .font(.system(.title2, design: .rounded).weight(.semibold))
                         .minimumScaleFactor(0.6).lineLimit(1)
                 }
             }

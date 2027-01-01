@@ -392,3 +392,29 @@ final class KeychainRollbackFloor: RollbackFloor, @unchecked Sendable {
         SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account] as CFDictionary)
     }
 }
+
+#if DEBUG
+/// `-HearthDemoChatProbe` (the UI tests): which of the phone's own chat items exist, as one line -- the reset screen
+/// shows it so a test can see that the store file AND the Keychain items the core cannot reach (the device secret, the
+/// hint, the recorded epoch, the rollback floor, the session secret) are gone.
+enum ChatLocalProbe {
+    static func summary(account: String) -> String {
+        func has(_ service: String, _ acct: String? = nil, prefix: Bool = false) -> Bool {
+            var q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+                                    kSecReturnAttributes as String: true, kSecMatchLimit as String: kSecMatchLimitAll]
+            if let acct, !prefix { q[kSecAttrAccount as String] = acct }
+            var out: CFTypeRef?
+            guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let rows = out as? [[String: Any]] else { return false }
+            guard let acct, prefix else { return !rows.isEmpty }
+            return rows.contains { ($0[kSecAttrAccount as String] as? String)?.hasPrefix(acct) == true }
+        }
+        let store = FileManager.default.fileExists(atPath: ChatFiles.folder.appendingPathComponent("\(account).store").path)
+        let parts: [(String, Bool)] = [
+            ("store", store), ("secret", has(EnclaveSecret.service, account)), ("hint", has(ChatHintStore.service, account)),
+            ("epoch", has(ChatEpochStore.service, account)), ("floor", has(KeychainRollbackFloor.service, account)),
+            ("session", has(KeychainSessionKeys.service, account + "|", prefix: true)),
+        ]
+        return parts.map { "\($0.0):\($0.1 ? "present" : "gone")" }.joined(separator: " ")
+    }
+}
+#endif
