@@ -211,8 +211,8 @@ public enum PendingRemovals {
             guard let r = relay(p) else { left.append(p); continue }
             do {
                 _ = try await r.call("DELETE", "/devices/\(p.device)")
-            } catch let e as APIError where e.status == 404 || e.status == 410 {
-                // gone already
+            } catch let e as APIError where e.status == 404 || e.status == 410 || ResetRule.signal(for: e) != nil {
+                // gone already (or the realm was reset: it has no such device any more)
             } catch {
                 left.append(p)
             }

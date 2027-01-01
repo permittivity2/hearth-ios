@@ -6,7 +6,7 @@ import HearthChatKit
 
 /// What the lock screen knows (the core's `LockStatus`, without a key or a passcode).
 struct LockFacts: Equatable, Sendable {
-    var kind: PasscodeKindChoice = .pin
+    var kind: PasscodeKindChoice = .words
     var window: UnlockWindowChoice = .everyOpen
     var wipeAfter: Int = 0
     var failed: Int = 0
@@ -15,14 +15,14 @@ struct LockFacts: Equatable, Sendable {
 
     init() {}
     init(_ s: LockStatus) {
-        kind = s.kind.map(PasscodeKindChoice.init) ?? .pin
+        kind = s.kind.map(PasscodeKindChoice.init) ?? .words
         window = s.window.map(UnlockWindowChoice.init) ?? .everyOpen
         wipeAfter = Int(s.wipeAfter); failed = Int(s.failed); retryInMs = s.retryInMs; resumable = s.resumable
     }
 }
 
 extension PasscodeKindChoice {
-    init(_ k: PasscodeKind) { switch k { case .pin: self = .pin; case .passphrase: self = .passphrase; case .animals: self = .animals } }
+    init(_ k: PasscodeKind) { switch k { case .words: self = .words; case .pin: self = .pin; case .passphrase: self = .passphrase; case .animals: self = .animals } }
 }
 
 extension UnlockWindowChoice {
@@ -34,6 +34,7 @@ extension PasscodeEntry {
     /// The core's passcode (built for the one call, never kept).
     var core: Passcode {
         switch kind {
+        case .words: .words(text: text)
         case .pin: .pin(digits: text.trimmingCharacters(in: .whitespaces))
         case .passphrase: .passphrase(text: text.precomposedStringWithCanonicalMapping)
         case .animals: .animals(picks: animals.bytes)
@@ -79,6 +80,9 @@ func chatWords(_ error: Error) -> String {
 final class ChatModel {
     enum Phase: Equatable {
         case loading
+        /// Chat was reset on the realm (or this phone holds a store from the alpha): everything of chat on this phone is
+        /// erased; the person sets chat up again (copy deck 9.5).
+        case reset
         /// The realm has no chat relay (its index lists none, or it answers that chat is not open yet).
         case unavailable(String)
         /// First use; whether the account has chat elsewhere (`.unknown`: the realm could not say -- no setup then).
@@ -111,6 +115,9 @@ final class ChatModel {
     /// Bumped after every change the engine reports (the thread on screen reads itself again).
     var tick = 0
     var lastArrived = 0
+    /// Chat was just set up: "Chat is ready" (step 3) shows once before the conversations.
+    var justSetUp = false
+    private var resetting = false
     private var liveConn: LiveConnection?
     private var started = false
 
@@ -124,6 +131,9 @@ final class ChatModel {
                             deviceLabel: ChatDeviceLabel.suggested(isPad: UIDevice.current.userInterfaceIdiom == .pad), demo: demo)
         engine.onChange = { [weak self] gids, arrived in
             Task { @MainActor in await self?.changed(gids, arrived) }
+        }
+        engine.onResetRequired = { [weak self] in
+            Task { @MainActor in await self?.resetRequired(queueRemoval: false) }
         }
     }
     private let api: SuiteAPI
@@ -147,6 +157,11 @@ final class ChatModel {
         do {
             let s = try await engine.status()
             lockFacts = LockFacts(s)
+            if s.exists {
+                // from before the strict setup (no epoch recorded with it), or the relay has reset chat since: erased
+                if await engine.isOldAlphaStore() { await resetRequired(queueRemoval: true); return }
+                if await engine.relayHasReset() { await resetRequired(queueRemoval: false); return }
+            }
             if !s.exists {
                 let check = await engine.identityCheck()
                 // a start the screen replaced (its task cancelled) says nothing: the newer start answers
@@ -170,6 +185,26 @@ final class ChatModel {
         if case ChatError.Storage(let reason)? = error as? ChatError, chatTampered(reason) { return .tampered }
         if let c = error as? IdentityCodeNeeded { return .needsCode(c.reason) }
         return nil
+    }
+
+    /// Chat was reset (the relay said so, or this phone's store is an alpha one): the store, the device's own secret and
+    /// everything recorded beside them are erased, and the reset screen leads into the strict setup (copy deck 9.5).
+    func resetRequired(queueRemoval: Bool) async {
+        guard !resetting, phase != .reset else { return }
+        resetting = true
+        defer { resetting = false }
+        await stopLive()
+        liveConn = nil
+        await engine.resetLocal(queueRemoval: queueRemoval)
+        rows = []; unread = 0; manualLock = false; justSetUp = false
+        app?.chatUnreadChanged()
+        await retryPendingRemovals()
+        phase = .reset
+    }
+
+    /// "Set up chat" on the reset screen: on to the strict setup.
+    func startSetupAfterReset() async {
+        phase = .setup(await engine.identityCheck())
     }
 
     /// The identity sent again with the person's second-factor code.
@@ -219,10 +254,12 @@ final class ChatModel {
         } catch let c as IdentityCodeNeeded {
             // the store is made and unlocked; the identity waits for the code
             await readLockFacts()
+            justSetUp = true
             phase = .needsCode(c.reason)
             return
         }
         await readLockFacts()
+        justSetUp = true
         await opened()
     }
 

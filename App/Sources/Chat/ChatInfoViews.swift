@@ -210,7 +210,6 @@ struct ChatSettingsView: View {
     @State private var devices: [ChatDeviceRow] = []
     @State private var error: String?
     @State private var saved: String?
-    @State private var showChange = false
     @State private var confirmForget = false
     @State private var notify = UserDefaults.standard.bool(forKey: ChatModel.notifyKey)
     @State private var loaded = false
@@ -239,9 +238,8 @@ struct ChatSettingsView: View {
                 Button("Save the lock setting") { Task { await saveLock() } }
                     .disabled(window == chat.lockFacts.window && wipe == chat.lockFacts.wipeAfter)
                     .accessibilityIdentifier("chatSaveLock")
-                Button("Change the passcode") { showChange = true }.accessibilityIdentifier("chatChangePasscode")
             } header: { Text("The lock") } footer: {
-                Text("Your passcode is \(kindWords); chat asks for it \(chat.lockFacts.window.words), and always after the phone restarts. \(chat.lockFacts.wipeAfter > 0 ? String(localized: "After \(chat.lockFacts.wipeAfter) wrong passcodes in a row, chat on this phone is erased.") : String(localized: "Wrong passcodes are never erased: each wrong guess past four waits longer.")) Chat has its own lock, apart from the app's Face ID lock.")
+                Text("Your passcode is \(kindWords) (Hearth made them; it cannot reset or change them: to get new ones, forget chat on this phone and set it up again). Chat asks for it \(chat.lockFacts.window.words), and always after the phone restarts. \(chat.lockFacts.wipeAfter > 0 ? String(localized: "After \(chat.lockFacts.wipeAfter) wrong passcodes in a row, chat on this phone is erased.") : String(localized: "Wrong passcodes are never erased: each wrong guess past four waits longer.")) Chat has its own lock, apart from the app's Face ID lock.")
             }
             Section {
                 Toggle("Notify me of new messages", isOn: Binding(get: { notify }, set: { v in Task { await setNotify(v) } }))
@@ -296,7 +294,6 @@ struct ChatSettingsView: View {
             do { settings = try await chat.engine.settings() } catch { self.error = chatWords(error) }
             await loadDevices()
         }
-        .sheet(isPresented: $showChange) { ChangePasscodeView(chat: chat) { saved = String(localized: "The new passcode is in place.") }.chatShield() }
         .confirmationDialog("Forget chat on this phone?", isPresented: $confirmForget, titleVisibility: .visible) {
             Button("Forget", role: .destructive) { Task { await chat.forget(); model.chatPath = [] } }
         } message: {
@@ -305,7 +302,7 @@ struct ChatSettingsView: View {
     }
 
     private var kindWords: String {
-        switch chat.lockFacts.kind { case .pin: String(localized: "a PIN"); case .passphrase: String(localized: "a passphrase"); case .animals: String(localized: "animals from the grid") }
+        switch chat.lockFacts.kind { case .words: String(localized: "your four words"); case .pin: String(localized: "a PIN"); case .passphrase: String(localized: "a passphrase"); case .animals: String(localized: "your ten animals") }
     }
 
     private func save(who: ChatSettings.Who? = nil, requests: Bool? = nil) {
@@ -334,80 +331,5 @@ struct ChatSettingsView: View {
         }
         notify = on
         chat.notify = on
-    }
-}
-
-/// A new passcode in three steps: the current one, the new one, the new one again. The messages stay as they are;
-/// only the passcode that opens them changes.
-struct ChangePasscodeView: View {
-    @Environment(\.dismiss) private var dismiss
-    let chat: ChatModel
-    let done: () -> Void
-    @State private var old = PasscodeEntry(kind: .pin, limits: .core)
-    @State private var setup = PasscodeSetup(kind: .pin, limits: .core)
-    @State private var step = 0
-    @State private var busy = false
-    @State private var error: String?
-    private let limits = PasscodeLimits.core
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                if step == 0 {
-                    Section("Your current passcode") {
-                        PasscodeInput(entry: $old, limits: limits, id: "old")
-                    }
-                } else {
-                    Section {
-                        PasscodeKindPicker(kind: Binding(get: { setup.kind }, set: { setup.choose($0) }))
-                        if setup.step == .enter {
-                            PasscodeInput(entry: Binding(get: { setup.first }, set: { v in setup.edit { $0 = v } }), limits: limits, id: "new",
-                                          legend: String(localized: "Pick \(limits.minAnimals) to \(limits.maxAnimals) animals, in an order you will remember."))
-                            StrengthLine(entry: setup.first, limits: limits)
-                        } else {
-                            Text("Enter it again.").font(.callout)
-                            PasscodeInput(entry: $setup.second, limits: limits, id: "new2")
-                        }
-                    } header: { Text("The new passcode") } footer: {
-                        Text("Your messages stay as they are; only the passcode that opens them changes. Forgetting the new one loses the messages on this phone.")
-                    }
-                }
-                if let e = error ?? setup.error { Section { ErrorLine(message: e) } }
-                Section {
-                    Button(busy ? "Changing\u{2026}" : step == 0 ? "Next" : setup.step == .enter ? "Next" : "Change the passcode") { Task { await next() } }
-                        .disabled(busy)
-                        .accessibilityIdentifier("changeNext")
-                }
-            }
-            .navigationTitle("Change the passcode")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { old.wipe(); setup.wipe(); dismiss() } } }
-            .onAppear { old = PasscodeEntry(kind: chat.lockFacts.kind, limits: limits) }
-        }
-    }
-
-    private func next() async {
-        error = nil
-        if step == 0 {
-            if old.isEmpty { error = String(localized: "Your current passcode first."); return }
-            step = 1; return
-        }
-        if setup.step == .enter { setup.next(); return }
-        setup.next()
-        guard setup.step == .ready else { return }
-        busy = true
-        defer { busy = false }
-        do {
-            try await chat.engine.changePasscode(old: old.core, new: setup.first.core)
-            old.wipe(); setup.wipe()
-            await chat.readLockFacts()
-            done()
-            dismiss()
-        } catch {
-            setup.back(); step = 0; old.wipe()
-            if case ChatError.WrongPasscode = error { self.error = String(localized: "That is not your current passcode.") }
-            else if case ChatError.Wiped = error { await chat.forget(); dismiss() }
-            else { self.error = chatWords(error) }
-        }
     }
 }

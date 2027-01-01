@@ -140,6 +140,8 @@ struct ChatHome: View {
                 Spacer(); ProgressView(); Spacer()
             case .unavailable(let w):
                 ChatUnavailable(words: w)
+            case .reset:
+                ChatResetView(chat: chat)
             case .setup(let check):
                 ChatSetupView(chat: chat, check: check)
             case .needsCode(let reason):
@@ -171,7 +173,7 @@ struct ChatHome: View {
             case .locked:
                 ChatUnlockView(chat: chat)
             case .open:
-                ChatListView(chat: chat)
+                if chat.justSetUp { ChatReadyView(chat: chat) } else { ChatListView(chat: chat) }
             case .removed(let w):
                 VStack(spacing: 14) {
                     Text("This phone is no longer a chat device").font(.title3.bold())

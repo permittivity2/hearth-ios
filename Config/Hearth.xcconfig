@@ -11,5 +11,5 @@ HEARTH_ACCENT = #4a5d6e
 // Where About points ("/$()/" keeps the xcconfig from reading // as a comment).
 HEARTH_SOURCE_URL = https:/$()/github.com/permittivity2/hearth-ios
 
-MARKETING_VERSION = 0.13.1
-CURRENT_PROJECT_VERSION = 15
+MARKETING_VERSION = 0.14.0
+CURRENT_PROJECT_VERSION = 16

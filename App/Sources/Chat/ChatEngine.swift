@@ -105,6 +105,17 @@ actor ChatGate {
     }
 }
 
+/// Where the relay transport's reset signal goes (set by the model).
+final class ResetSink: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _handler: (@Sendable () -> Void)?
+    var handler: (@Sendable () -> Void)? {
+        get { lock.lock(); defer { lock.unlock() }; return _handler }
+        set { lock.lock(); _handler = newValue; lock.unlock() }
+    }
+    func fire() { handler?() }
+}
+
 /// One device of the account on this phone, around hearth-chat-core (`ChatClient`, the MLS device) and its encrypted
 /// store (`ChatStore`) -- the twin of the web client's `engine.js`, with the same records (`ChatNS`) and the same
 /// words. Every value it keeps -- the MLS state, the cursor, the conversations' names and previews, every message, the
@@ -137,6 +148,7 @@ final class ChatEngine: @unchecked Sendable {
     /// Everything of chat this account keeps in the Keychain beside the store: the device secret (and its enclave key),
     /// the cached unlock's session secret, the rollback floor. (The hint and the pending removals are kept apart.)
     static func eraseKeychain(_ account: String) {
+        ChatEpochStore.remove(account: account)
         EnclaveSecret.erase(account: account)
         KeychainSessionKeys.erase(account: account)
         KeychainRollbackFloor.erase(account: account)
@@ -152,8 +164,20 @@ final class ChatEngine: @unchecked Sendable {
         self.secret = EnclaveSecret(account: account)
         self.deviceLabel = deviceLabel
         self.address = ChatRecords.normalize(address)
-        self.relay = relay
+        let sink = ResetSink()
+        self.resetSink = sink
+        self.relay = ResetWatchingTransport(relay) { [account] signal in
+            // the device decides: only a set-up device (one with a recorded epoch) is reset by the relay's words
+            if ResetRule.mustReset(recorded: ChatEpochStore.load(account: account), signal) { sink.fire() }
+        }
         self.demo = demo
+    }
+
+    /// Called (from any thread) when the relay says chat was reset: the model erases and shows the screen.
+    private let resetSink: ResetSink
+    var onResetRequired: (@Sendable () -> Void)? {
+        get { resetSink.handler }
+        set { resetSink.handler = newValue }
     }
 
     var deviceId: String? { me?.deviceId }
@@ -216,6 +240,9 @@ final class ChatEngine: @unchecked Sendable {
                 throw ChatProblem("Your account already has chat on another browser or app: tick \u{201C}I understand: start a new chat identity here\u{201D} first.")
             default: break
             }
+            // the relay's reset epoch, read before anything is made here: a store is recorded with it at once (a setup
+            // that stops half-way is resumed, never taken for an alpha store)
+            let epoch = try await SetupEpoch.read(relay: relay) ?? 0
             // what an earlier install left in the Keychain (it outlives the app): its device is removed from the
             // realm (retried until it answers), its hint goes, and the new store gets a fresh secret
             if let old = ChatHintStore.load(account: account) {
@@ -224,6 +251,7 @@ final class ChatEngine: @unchecked Sendable {
             }
             Self.eraseKeychain(account)
             try secret.creating { try s.create(passcode: passcode, window: window, wipeAfter: wipeAfter) }
+            ChatEpochStore.save(epoch, account: account)
             ChatFiles.protect(account: account)
             try await register(label: label)
         }
@@ -233,7 +261,8 @@ final class ChatEngine: @unchecked Sendable {
     private func register(label: String, code: String? = nil) async throws {
         var m = getJ(ChatMe.self, ChatNS.state, "me")
         if m == nil {
-            let body = RelayJSON.string(["label": label, "kind": "ios"])
+            let epoch = ChatEpochStore.load(account: account) ?? 0
+            let body = ResetRule.deviceAddBody(label: label, kind: "ios", setupEpoch: epoch > 0 ? epoch : nil)
             let d = RelayJSON.object(try await relay.call("POST", "/devices", body: body))
             guard let id = d["device_id"] as? String else { throw ChatProblem("The realm did not give this phone a chat device.") }
             m = ChatMe(address: address, deviceId: id, label: label)
@@ -1091,8 +1120,8 @@ final class ChatEngine: @unchecked Sendable {
             if let d {
                 do {
                     _ = try await relay.call("DELETE", "/devices/\(d)")
-                } catch let e as APIError where e.status == 404 || e.status == 410 {
-                    // the realm does not know it (any more)
+                } catch let e as APIError where e.status == 404 || e.status == 410 || ResetRule.signal(for: e) != nil {
+                    // the realm does not know it (any more), or was reset
                 } catch {
                     removedNow = false
                     PendingRemovalStore.add(PendingRemoval(account: account, realm: realm, device: d))
@@ -1107,6 +1136,55 @@ final class ChatEngine: @unchecked Sendable {
         }
         onChange?([], 0)
         return removedNow
+    }
+
+    /// Whether the store on this phone exists (without opening it).
+    func storeExists() async -> Bool {
+        (try? await op { try theStore().exists() }) ?? false
+    }
+
+    /// Whether this phone has a chat store from before the strict setup (no recorded epoch): erased, never opened.
+    func isOldAlphaStore() async -> Bool {
+        ResetRule.isOldAlphaStore(storeExists: await storeExists(), recorded: ChatEpochStore.load(account: account))
+    }
+
+    /// Asks the relay whether it has reset chat since this phone was set up: its epoch is above the recorded one, or it
+    /// says 409 `chat_reset_required`, or it has no chat identity for this account while this phone (which published
+    /// one) thinks it is set up. Errors that say nothing (offline, a 5xx) are no reason to erase anything.
+    func relayHasReset() async -> Bool {
+        guard let recorded = ChatEpochStore.load(account: account) else { return false }
+        do {
+            let a = try await relay.call("GET", "/devices")
+            if let e = ResetRule.epoch(inAnswer: a), ResetRule.mustReset(recorded: recorded, .epoch(e)) { return true }
+        } catch {
+            if let s = ResetRule.signal(for: error), ResetRule.mustReset(recorded: recorded, s) { return true }
+        }
+        // only a phone that published its identity can tell that the relay lost it
+        if ChatHintStore.load(account: account) != nil, case .none = await identityCheck() { return true }
+        return false
+    }
+
+    /// The reset (copy deck 9.5): the core erases the store file (`wipeLocalChatStore`), and the phone's own secret goes
+    /// too -- the Keychain items the core cannot reach: the device secret and its enclave key, the unlock's session
+    /// secret, the rollback floor, the hint, the recorded epoch. `queueRemoval`: the relay did not say this (an alpha
+    /// store found by the phone itself), so the old device, if the relay still lists it, is removed when it answers.
+    func resetLocal(queueRemoval: Bool) async {
+        _ = try? await op {
+            if queueRemoval, let d = ChatHintStore.load(account: account)?.device {
+                PendingRemovalStore.add(PendingRemoval(account: account, realm: realm, device: d))
+            }
+            client = nil; me = nil; cursorValue = ""; pending = []; pendingErrors = []
+            // the store's handle is let go before its file is
+            store = nil
+            let path = (try? ChatFiles.storePath(account: account)) ?? ""
+            if !path.isEmpty {
+                try? wipeLocalChatStore(path: path)
+                try? FileManager.default.removeItem(atPath: path)
+            }
+            Self.eraseKeychain(account)
+            ChatHintStore.remove(account: account)
+        }
+        onChange?([], 0)
     }
 
     /// The store is here but its key is gone (restored from a backup, the Keychain reset): nothing here can be read.

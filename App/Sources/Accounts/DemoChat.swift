@@ -74,9 +74,47 @@ final class DemoChat: @unchecked Sendable {
         }
     }
 
+    /// The relay's reset epoch (hearthd 0.147.0): in every answer, and a device is added only with `setup_epoch` equal to it.
+    /// `-HearthDemoChatEpoch N` starts it at N (a relay that was reset since the phone was set up); default 1.
+    let epoch: Int = {
+        let a = TestHooks.arguments
+        if let i = a.firstIndex(of: "-HearthDemoChatEpoch"), i + 1 < a.count, let n = Int(a[i + 1]) { return n }
+        return 1
+    }()
+    private var bootstrapped = false
+
+    private func resetRequired(_ sentence: String) -> Answer {
+        Answer(status: 409, body: ["error": sentence, "code": "chat_reset_required", "reset_epoch": epoch])
+    }
+
+    /// A relaunch of the app in a test keeps talking to "the same relay": the phone's device and identity are put back from
+    /// its hint unless `-HearthDemoChatNewRelay` says the relay lost them (then the phone must find out and reset).
+    private func bootstrapFromHint() {
+        guard !bootstrapped else { return }
+        bootstrapped = true
+        guard !TestHooks.arguments.contains("-HearthDemoChatNewRelay"),
+              let d = ChatHintStore.load(account: "demo-1")?.device else { return }
+        devices[d] = Device(account: Self.me, label: "iPhone", kind: "ios")
+        identities[Self.me] = ["identity_key": "restored", "device_list": "restored", "updated_at": "2026-12-31T10:00:00Z"]
+    }
+
     /// One call, as `who` (the account), from `device`.
     func handle(_ method: String, _ path: String, query: [String: String], body: [String: Any], who: String, device: String?) -> Answer {
         lock.lock(); defer { lock.unlock() }
+        bootstrapFromHint()
+        if method == "POST" && path == "/devices" {
+            guard (body["setup_epoch"] as? Int) == epoch else {
+                return resetRequired("This version of chat is out of date: update the app, then set chat up again.")
+            }
+        } else if let d = device, devices[d] == nil {
+            return resetRequired("Chat has been reset. Set it up again.")
+        }
+        var a = handleInner(method, path, query: query, body: body, who: who, device: device)
+        if a.status == 200 || a.status == 404 { a.body["reset_epoch"] = epoch }
+        return a
+    }
+
+    private func handleInner(_ method: String, _ path: String, query: [String: String], body: [String: Any], who: String, device: String?) -> Answer {
         let me = who.lowercased()
         func dev() -> (String?, Answer?) {
             guard let d = device else { return (nil, err(400, "X-Hearth-Device names the device")) }
@@ -296,7 +334,7 @@ final class DemoChat: @unchecked Sendable {
 
     private func makePeer(_ a: String) -> Peer? {
         let p = Peer(a)
-        p.device = RelayJSON.object(call(p, "POST", "/devices", #"{"label":"Demo phone","kind":"android"}"#))["device_id"] as? String ?? ""
+        p.device = RelayJSON.object(call(p, "POST", "/devices", #"{"label":"Demo phone","kind":"android","setup_epoch":\#(epoch)}"#))["device_id"] as? String ?? ""
         guard let c = try? ChatClient(address: a, deviceId: p.device) else { return nil }
         p.client = c
         _ = call(p, "PUT", "/identity", try? c.createIdentity(kind: "android", label: "Demo phone"))

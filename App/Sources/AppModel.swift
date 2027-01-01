@@ -122,7 +122,7 @@ final class AppModel {
             try? FileManager.default.removeItem(at: ImportLedger.defaultFolder)
             // chat of a fresh install: no store, no Keychain secret, no hint (the Simulator has no enclave key)
             try? FileManager.default.removeItem(at: ChatFiles.folder)
-            for svc in [EnclaveSecret.service, ChatHintStore.service, PendingRemovalStore.service, KeychainSessionKeys.service, KeychainRollbackFloor.service] {
+            for svc in [EnclaveSecret.service, ChatEpochStore.service, ChatHintStore.service, PendingRemovalStore.service, KeychainSessionKeys.service, KeychainRollbackFloor.service] {
                 SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: svc] as CFDictionary)
             }
             UserDefaults.standard.removeObject(forKey: ChatModel.notifyKey)
@@ -133,6 +133,8 @@ final class AppModel {
         // `-HearthDemoChatDropSecret`: the first demo account's chat key gone from the Keychain while its store stays
         // (a restore from a backup): chat must say it cannot be opened, never count a wrong passcode
         if args.contains("-HearthDemoChatDropSecret") { EnclaveSecret.erase(account: DemoAccounts.first.id) }
+        // `-HearthDemoChatForgetEpoch`: the first demo account's chat store as the alpha made it: no epoch recorded beside it
+        if args.contains("-HearthDemoChatForgetEpoch") { ChatEpochStore.remove(account: DemoAccounts.first.id) }
         // `-HearthDemoChatSnapshot` / `-HearthDemoChatRollback`: keep a copy of the first demo account's chat store, and
         // later put that older copy back (a restored backup): the rollback floor must refuse it
         let demoStore = ChatFiles.folder.appendingPathComponent("\(DemoAccounts.first.id).store")

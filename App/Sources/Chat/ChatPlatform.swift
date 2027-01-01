@@ -227,6 +227,36 @@ enum ChatHintStore {
     }
 }
 
+/// The relay's reset epoch this phone recorded when chat was set up here (`reset_epoch` of hearthd 0.147.0's chat
+/// reset; 0 = a realm that has none), per account, in a Keychain item (this device only, after the first unlock). A
+/// chat store with no record is from before the strict setup (the alpha): it is erased, never opened. The record goes
+/// with the store (forget, reset) -- the device secret's twin in what a reset must delete.
+enum ChatEpochStore {
+    static var service: String { AppConfig.bundleId + ".chat-epoch" }
+    private static func q(_ account: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
+    }
+    static func load(account: String) -> Int? {
+        var r = q(account)
+        r[kSecReturnData as String] = true
+        r[kSecMatchLimit as String] = kSecMatchLimitOne
+        var out: CFTypeRef?
+        guard SecItemCopyMatching(r as CFDictionary, &out) == errSecSuccess, let d = out as? Data,
+              let s = String(data: d, encoding: .utf8) else { return nil }
+        return Int(s)
+    }
+    static func save(_ epoch: Int, account: String) {
+        let d = Data(String(epoch).utf8)
+        if SecItemUpdate(q(account) as CFDictionary, [kSecValueData as String: d] as CFDictionary) == errSecItemNotFound {
+            var add = q(account)
+            add[kSecValueData as String] = d
+            add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            SecItemAdd(add as CFDictionary, nil)
+        }
+    }
+    static func remove(account: String) { SecItemDelete(q(account) as CFDictionary) }
+}
+
 /// Chat devices still to be removed from the realm (`PendingRemoval`), in a Keychain item of their own (this device
 /// only, after the first unlock), so they outlive the chat store they came from and are tried again at each start, on
 /// the way back to the foreground, when the network comes back and in the background check.

@@ -16,10 +16,13 @@ public struct PasscodeLimits: Sendable, Equatable {
 }
 
 public enum PasscodeKindChoice: String, Sendable, CaseIterable, Identifiable {
-    case pin, passphrase, animals
+    /// `.words` is the passcode since chat release 1 (four words Hearth generates); `.pin` and `.passphrase` remain only
+    /// to describe an alpha store (which is erased at the reset, never opened); `.animals` (exactly ten) is the
+    /// alternative behind "More options".
+    case words, pin, passphrase, animals
     public var id: String { rawValue }
     public var label: String {
-        switch self { case .pin: "PIN"; case .passphrase: "Passphrase"; case .animals: "Animals" }
+        switch self { case .words: "Four words"; case .pin: "PIN"; case .passphrase: "Passphrase"; case .animals: "Animals" }
     }
 }
 
@@ -91,6 +94,8 @@ public struct PasscodeEntry: Sendable, Equatable {
 
     public func problem(_ limits: PasscodeLimits) -> String? {
         switch kind {
+        case .words:
+            return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Type your four words." : nil
         case .pin:
             if text.contains(where: { !("0"..."9").contains($0) }) { return "A PIN is digits only." }
             if text.count < limits.minPin { return "A PIN has at least \(limits.minPin) digits." }
@@ -111,7 +116,7 @@ public struct PasscodeEntry: Sendable, Equatable {
         switch kind {
         case .animals: return animals.picks == other.animals.picks
         case .passphrase: return text.precomposedStringWithCanonicalMapping == other.text.precomposedStringWithCanonicalMapping
-        case .pin: return text == other.text
+        case .pin, .words: return text == other.text
         }
     }
 
@@ -131,7 +136,7 @@ public struct PasscodeSetup: Sendable, Equatable {
     public var second: PasscodeEntry
     public private(set) var error: String?
 
-    public init(kind: PasscodeKindChoice = .pin, limits: PasscodeLimits) {
+    public init(kind: PasscodeKindChoice = .animals, limits: PasscodeLimits) {
         self.limits = limits
         first = PasscodeEntry(kind: kind, limits: limits)
         second = PasscodeEntry(kind: kind, limits: limits)
@@ -162,6 +167,7 @@ public struct PasscodeSetup: Sendable, Equatable {
         case .confirm:
             if !first.matches(second) {
                 error = kind == .animals ? "The second pick was not the same animals in the same order. Pick them again."
+                    : kind == .words ? StrictSetup.mismatch
                     : "The two \(kind == .pin ? "PINs" : "passphrases") are not the same."
                 second.wipe()
                 return
