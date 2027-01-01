@@ -23,6 +23,11 @@ struct ChatResetView: View {
             }
             .buttonStyle(.borderedProminent).tint(Theme.accent)
             .accessibilityIdentifier("chatResetGo")
+            #if DEBUG
+            if TestHooks.arguments.contains("-HearthDemoChatProbe") {
+                Text(ChatLocalProbe.summary(account: chat.accountId)).font(.caption2).accessibilityIdentifier("chatResetProbe")
+            }
+            #endif
             Spacer()
         }
         .padding(24)

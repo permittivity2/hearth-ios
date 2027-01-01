@@ -248,6 +248,14 @@ App Store build, no IPA.
   without one it is limited to once an hour; the relay's 429s say how long to wait, a 413 that the message is too
   large. Parity: Android has no chat yet
   (its M2 build is planned; both major 0).
+- **0.14.0** (chat release 1, hearth-chat-core 0.2.0, hearthd 0.147.0; `docs/chat.md` "0.14.0"): strict setup -- Hearth
+  makes the passcode (four words from the core's generator), the person saves them (Save to password manager, Print
+  recovery sheet with a QR), types them once, and chat is ready; PIN, passphrase and 7-9 animals are gone from the UI
+  (ten animals only behind "More options"). The chat is reset once for every account that had chat in the alpha: a store
+  from before this version, a relay epoch above the phone's, a 409 `chat_reset_required`, or a relay with no identity for
+  a phone that thinks it is set up erase the store and the phone's own secret and lead into the setup ("Chat has been
+  reset. Set it up again."). `setup_epoch` is sent when a device is added. No "Change the passcode" any more. Parity:
+  Android ships the same release; both major 0.
 - **The connect link** `https://account.<bd>/app/connect?u=<email>` and `hearth://connect?bd=<bd>&u=<email>` fill
   the suite and the address; the address goes to the login as `login_hint`. The QR scanner (VisionKit) reads the
   same link. Typing the base domain works too. See `docs/connect-link.md`.

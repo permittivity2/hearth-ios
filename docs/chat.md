@@ -127,6 +127,43 @@ identity**, and the relay still holds the account's old devices. The core's rule
   which is empty in a Release build: the UI tests and the phone builds are Debug; a Release build compiles and sees
   none.
 
+## 0.14.0: chat release 1 -- the strict setup and the reset (hearth-chat-core 0.2.0, hearthd 0.147.0)
+
+- **The passcode is four words Hearth generates** (`generatePasscodeWords()`: the OS's random source, a 7,772-word list,
+  51.7 bits; Argon2id 256 MiB for a new store). The person never invents one. Three steps (`StrictSetup` in HearthChatKit
+  holds the state, `ChatStrictViews.swift` the screens; copy deck `setup-copy.md` 9.1): **Your chat key** (the words large,
+  numbered, one tap to hide or show; Save to password manager; Print recovery sheet; **I saved them** pinned above the tab
+  bar), **Type them once** (any case, spaces or hyphens; the core's `normalizePasscodeWords` makes them canonical; a
+  mismatch says "Those are not the same words. Look again." and never which word), **Chat is ready**. The name of the phone,
+  when to ask (every open / daily / weekly, Face ID off by default, unchanged) and the wipe after wrong words are under
+  "Options for this phone" on step 2. **The words are kept nowhere**: they live in the setup view's state; not in Notes,
+  not on the realm, not in a backup, not in the Keychain. Unlocking types the words (a secure field with the password
+  content type, so the password manager's AutoFill can fill them).
+- **Save to password manager**: iOS has no call that adds an entry to the Passwords app (AutoFill saves only what a sign-in
+  form submits), so the button copies the words to the clipboard for this phone only (`localOnly`, gone after two
+  minutes), says so, and opens the Passwords app (`passwords://`) where the person pastes them into a new entry.
+  Not verified on a device (the Simulator has no Passwords app).
+- **Print recovery sheet**: the core's `recoverySheet(words, address, date)` content -- title, the four words, the QR of
+  `hearth-words:v1:word-word-word-word` (CoreImage `CIQRCodeGenerator`, level M), the warning, "Made on <date> for
+  <address>" -- drawn to a one-page PDF in memory (`UIGraphicsPDFRenderer`) and handed to the system's print sheet
+  (`UIPrintInteractionController`; its share button saves a PDF). The app writes no file of it.
+- **More options** on step 1: ten animals instead of words (the grid, picked twice in order). No other choice of kind: the
+  PIN, the passphrase and 7-9 animals are not offered. **No "Change the passcode"**: the words are Hearth's; new ones mean
+  forgetting chat on this phone and setting it up again. "Lost your four words?" on the lock says the deck's sentence and
+  offers **Start again** (erases this phone's chat).
+- **The reset** (copy deck 9.5; hearthd 0.147.0's `chat/004` wipes every account's chat setup once): the phone records the
+  relay's `reset_epoch` beside the store (`ChatEpochStore`, Keychain item `<bundle>.chat-epoch`, 0 for a realm that has none)
+  and sends it as `setup_epoch` when the device is added (`GET /devices` first to read it). It erases everything of chat
+  and shows **Chat has been reset. Set it up again. [Set up chat]** when (a) a store exists with no recorded epoch (made by
+  a version before this one), (b) any answer's `reset_epoch` is above the recorded one (`ResetWatchingTransport` around
+  every relay call), (c) any call answers 409 `chat_reset_required`, or (d) the relay has no identity for the account
+  while this phone published one. Errors that say nothing (offline, 5xx) reset nothing; a phone in the middle of setup
+  (no epoch yet) is never reset by the relay's words. **What is erased**: the core's `wipeLocalChatStore(path:)` (the
+  store file, any format) AND the Keychain items the core cannot reach -- the device secret and its enclave key, the
+  unlock's session secret, the rollback floor, the hint, the recorded epoch. A pending device removal is queued only when
+  the phone found an old store by itself (the relay may still list that device); a 409 on a removal counts as done.
+  Debug builds show the probe line of what is left (`-HearthDemoChatProbe`); test101-103 assert all six are gone.
+
 ## 0.13.1: hearth-chat-core 0.1.2 and hearthd 0.144.0
 
 - **The unlock window's session secret** (`KeychainSessionKeys`, the core's `SessionKeys`): since 0.1.2 a daily or
@@ -198,6 +235,10 @@ the passcode, notifications, this account's chat devices, forget chat on this ph
 
 ## Tests
 
+- 0.14.0: `StrictSetupTests` and `ResetRuleTests` (HearthKit; the three steps, a wrong word, another order, the epoch rule,
+  the 409 code, the device-add body, the watching transport, pending removals after a reset). UI: test100 (the screens,
+  hide/show, print sheet, save note, mismatch, Chat is ready), test101 (an alpha store), test102 (a higher relay epoch),
+  test103 (the relay lost the identity); test81 is the ten animals behind More options, test83 no Change passcode.
 - `swift test` in HearthKit: `LivePolicyTests` and `LiveConnectionTests` (the rule above with a fake clock and fake
   sockets: the watchdog at 60 s and no backoff after it, 4403 stops, the long-poll fallback, a wake reopening a stale
   socket), `ChatSyncTests` (the order ingest, lists, commit, ack; items seen twice; a locked store acks nothing; the
