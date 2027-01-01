@@ -50,19 +50,43 @@ extension HearthUITests {
         XCTAssertTrue(any.exists, "no field \(id)\n\(describe(app))")
         // a tap scrolls a field into view by itself (a swipe could scroll a form's row away and unmake it)
         any.tap()
+        // the tap can land while the screen is still settling: wait for the keyboard focus, tap again if it did not come
+        for _ in 0..<3 where !hasFocus(any) {
+            let end = Date().addingTimeInterval(w(3))
+            while Date() < end && !hasFocus(any) { usleep(200_000) }
+            if !hasFocus(any) { any.tap() }
+        }
         any.typeText(text)
     }
+
+    func hasFocus(_ e: XCUIElement) -> Bool { (e.value(forKey: "hasKeyboardFocus") as? Bool) ?? false }
 
     /// Text on screen holding `s`, case aside (iOS 18 shows a list's section header in capitals).
     func shownCI(_ app: XCUIApplication, _ s: String, timeout: TimeInterval = 10) -> Bool {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", s)).firstMatch.waitForExistence(timeout: w(timeout))
     }
 
+    /// Picks the animals in order and checks each tap took: the grid is shuffled again whenever the app becomes active
+    /// (a slow runner's scene flicker), which can move a tile between finding it and the tap. A tile that did not
+    /// report "picked" (or a wrong one that did) sends the whole entry back to Clear and again, up to 3 times.
     func pickAnimals(_ app: XCUIApplication, _ prefix: String, _ names: [String]) {
-        for n in names {
-            let b = app.buttons["\(prefix)-animal-\(n)"].firstMatch
-            XCTAssertTrue(b.waitForExistence(timeout: w(5)), "no animal \(n)\n\(describe(app))")
-            b.tap()   // a tap scrolls the tile into view (a swipe could scroll the grid's row away)
+        for attempt in 0..<3 {
+            var ok = true
+            for n in names {
+                let b = app.buttons["\(prefix)-animal-\(n)"].firstMatch
+                XCTAssertTrue(b.waitForExistence(timeout: w(5)), "no animal \(n)\n\(describe(app))")
+                b.tap()   // a tap scrolls the tile into view (a swipe could scroll the grid's row away)
+                let end = Date().addingTimeInterval(w(4))
+                while Date() < end && (b.value as? String) != "picked" { usleep(200_000) }
+                if (b.value as? String) != "picked" { ok = false; break }
+            }
+            let count = element(app, "\(prefix)-animal-count")
+            let right = ok && count.exists && count.label.hasPrefix("\(names.count) picked")
+            if right { return }
+            if attempt == 2 { XCTFail("the animals were not picked as told\n\(describe(app))"); return }
+            let clear = app.buttons["\(prefix)-animal-clear"].firstMatch
+            if clear.waitForExistence(timeout: w(3)) && clear.isEnabled { clear.tap() }
+            usleep(500_000)
         }
     }
 
@@ -475,7 +499,10 @@ extension HearthUITests {
         let page = app.staticTexts["Page 1 of 1"].firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: w(15)), "the system's print sheet, one page of the recovery sheet\n\(describe(app))")
         shot("100-print")
-        app.buttons["Cancel"].firstMatch.tap()
+        // iOS 18's print sheet has a "Cancel" button, iOS 26's a round "Close" one (found by reading its hierarchy)
+        let cancel = app.buttons["Cancel"].firstMatch, close = app.buttons["Close"].firstMatch
+        if cancel.waitForExistence(timeout: w(3)) { cancel.tap() }
+        else { XCTAssertTrue(close.waitForExistence(timeout: w(5)), "the print sheet's Cancel/Close\n\(describe(app))"); close.tap() }
         XCTAssertTrue(waitGone(page), "the print sheet is put away")
         XCTAssertTrue(element(app, "strictStep1").waitForExistence(timeout: w(10)), describe(app))
         // Save to password manager: copied, said so; the Passwords app may come forward, the test returns
@@ -492,6 +519,7 @@ extension HearthUITests {
         // the right words, any case, hyphens between
         let field = element(app, "strictTyped")
         field.tap()
+        for _ in 0..<3 where !hasFocus(field) { usleep(1_000_000); if !hasFocus(field) { field.tap() } }
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 40))
         field.typeText(words.uppercased().replacingOccurrences(of: " ", with: "-"))
         tapButton(app, "chatSetupGo")
