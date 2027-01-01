@@ -95,10 +95,11 @@ extension HearthUITests {
 
     /// "Options for this phone" opened, "Once a day" chosen.
     func chooseDaily(_ app: XCUIApplication) {
-        let opt = element(app, "chatSetupOptions")
-        for _ in 0..<4 where !opt.exists { app.swipeUp() }
+        let opt = app.buttons["Options for this phone"].firstMatch
+        for _ in 0..<4 where !opt.exists || !opt.isHittable { app.swipeUp() }
         if !element(app, "chatSetupWindow").exists { app.buttons["Options for this phone"].firstMatch.tap() }
         let picker = element(app, "chatSetupWindow")
+        _ = picker.waitForExistence(timeout: w(5))
         for _ in 0..<4 where !picker.exists || !picker.isHittable { app.swipeUp() }
         picker.tap()
         let day = app.buttons["Once a day"].firstMatch
@@ -151,9 +152,11 @@ extension HearthUITests {
         XCTAssertTrue(element(app, "strictStep1").waitForExistence(timeout: w(10)))
         XCTAssertFalse(app.buttons["PIN"].exists || app.segmentedControls.count > 0, "no PIN, no choice of kind")
         // More options -> ten animals
-        let more = element(app, "strictMore")
+        let more = app.buttons["More options"].firstMatch
         for _ in 0..<5 where !more.exists || !more.isHittable { app.swipeUp() }
         app.buttons["More options"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["strictAnimals"].firstMatch.waitForExistence(timeout: w(5)), "More options opened\n\(describe(app))")
+        shot("81-more-options")
         tapButton(app, "strictAnimals")
         let ten = ["owl", "frog", "dog", "water-buffalo", "camel-spider", "marmot", "gerbil", "cat", "snake", "lion"]
         pickAnimals(app, "setup", ten)
@@ -322,8 +325,8 @@ extension HearthUITests {
         chatTab(app)
         XCTAssertTrue(element(app, "chatSetupUnknown").waitForExistence(timeout: w(20)), describe(app))
         XCTAssertTrue(shownCI(app, "Could not check whether chat is already set up on this account"))
-        let go = app.buttons["chatSetupGo"].firstMatch
-        for _ in 0..<6 where !go.exists { app.swipeUp() }
+        let go = app.buttons["strictSaved"].firstMatch
+        XCTAssertTrue(go.waitForExistence(timeout: w(10)), describe(app))
         XCTAssertFalse(go.isEnabled, "no setup while the answer is unknown")
         shot("91-unknown")
         for _ in 0..<6 where !app.buttons["chatSetupCheckAgain"].exists { app.swipeDown() }
@@ -389,7 +392,9 @@ extension HearthUITests {
         shot("95-code")
         typeInto(app, "chatCode", "123456")
         tapButton(app, "chatCodeGo")
-        XCTAssertTrue(element(app, "chatList").waitForExistence(timeout: w(20)), "published with the code\n\(describe(app))")
+        XCTAssertTrue(element(app, "chatReady").waitForExistence(timeout: w(20)), "published with the code: Chat is ready\n\(describe(app))")
+        tapButton(app, "chatReadyDone")
+        XCTAssertTrue(element(app, "chatList").waitForExistence(timeout: w(20)), describe(app))
     }
 
     /// Bob removes this phone's device without the phone hearing of it and adds it back: another copy of a conversation
@@ -701,7 +706,8 @@ extension HearthUITests {
         if step > 25 { sleep(UInt32(31 - step)) }
         typeInto(app, "chatCode", totp() ?? "")
         tapButton(app, "chatCodeGo")
-        XCTAssertTrue(element(app, "chatList").waitForExistence(timeout: w(30)), "the identity published with the code\n\(describe(app))")
+        XCTAssertTrue(element(app, "chatReady").waitForExistence(timeout: w(30)), "the identity published with the code\n\(describe(app))")
+        tapButton(app, "chatReadyDone")
         print("LIVE-CHAT identity replacement confirmed with the authenticator code")
         shot("98-live-code")
     }

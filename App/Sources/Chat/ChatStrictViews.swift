@@ -78,6 +78,7 @@ struct ChatSetupView: View {
     private let limits = PasscodeLimits.core
 
     var body: some View {
+        ScrollViewReader { proxy in
         Form {
             if case .unknown(let why) = check {
                 Section {
@@ -107,12 +108,18 @@ struct ChatSetupView: View {
             if !animalMode, let s = strict, s.step == .show {
                 Button { strict?.saved() } label: { Text(StrictWords.oneNext).frame(maxWidth: .infinity).padding(.vertical, 4) }
                     .buttonStyle(.borderedProminent).tint(Theme.accent)
+                    // the realm could not say whether the account has chat elsewhere: nothing is set up until it does
+                    .disabled({ if case .unknown = check { return true }; return false }())
                     .padding(.horizontal, 20).padding(.vertical, 10)
                     .background(.bar)
                     .accessibilityIdentifier("strictSaved")
             }
         }
         .onAppear { if strict == nil && !animalMode { generate() } }
+        // the confirmation (or a problem) is where the person looks next
+        .onChange(of: animals.step) { _, _ in withAnimation { proxy.scrollTo("animalsTop", anchor: .top) } }
+        .onChange(of: animals.error) { _, e in if e != nil { withAnimation { proxy.scrollTo("animalsTop", anchor: .top) } } }
+        }
     }
 
     private func generate() {
@@ -149,7 +156,6 @@ struct ChatSetupView: View {
                     .font(.footnote).foregroundStyle(Theme.secondaryText)
                 Button("Use ten animals instead") { switchToAnimals() }.accessibilityIdentifier("strictAnimals")
             }
-            .accessibilityIdentifier("strictMore")
         }
         Section {
             Text(StrictWords.lostBody).font(.footnote).foregroundStyle(Theme.secondaryText).accessibilityIdentifier("strictLost")
@@ -205,6 +211,7 @@ struct ChatSetupView: View {
             Button("Use four words instead") { animalMode = false; animals.wipe(); error = nil; if strict == nil { generate() } }
                 .font(.footnote).accessibilityIdentifier("strictWordsInstead")
         }
+        .id("animalsTop")
         optionsAndGo(ready: true, title: animals.step == .enter ? String(localized: "Next") : nil) { try await finishAnimals() }
     }
 
@@ -229,7 +236,6 @@ struct ChatSetupView: View {
                 Text("Always after the phone restarts, whatever you choose here.").font(.footnote).foregroundStyle(Theme.secondaryText)
                 WipePicker(wipe: $wipe)
             }
-            .accessibilityIdentifier("chatSetupOptions")
         }
         if existingIdentity {
             Section {
