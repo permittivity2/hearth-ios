@@ -5,7 +5,7 @@ import XCTest
 /// upload whose name the suite numbers). test60-62 run with no suite (CI): the made-up suite with `-HearthDemo090`.
 extension HearthUITests {
     func demoSuite090() -> XCUIApplication {
-        let app = launch(reset: true, extra: ["-HearthDemoAccounts", "-HearthDemoAddressBook", "-HearthDemoSuite", "-HearthDemoPhoneContacts", "-HearthDemo090"])
+        let app = launch(reset: true, extra: ["-HearthDemoAccounts", "-HearthDemoAddressBook", "-HearthDemoSuite", "-HearthDemoPhoneContacts", "-HearthDemo090", "-HearthBarSeconds", "60"])
         XCTAssertTrue(element(app, "mailList").waitForExistence(timeout: 30), describe(app))
         return app
     }

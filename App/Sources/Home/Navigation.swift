@@ -171,7 +171,9 @@ struct MailBarOverlay: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("mailBar")
                 .task(id: bar.id) {
-                    try? await Task.sleep(for: .seconds(bar.isError ? 12 : 8))
+                    // `-HearthBarSeconds N` (the UI tests on a slow runner) keeps the bar up for N seconds instead
+                    let fixed = UserDefaults.standard.double(forKey: "HearthBarSeconds")
+                    try? await Task.sleep(for: .seconds(fixed > 0 ? fixed : (bar.isError ? 12 : 8)))
                     if model.mailBar?.id == bar.id { model.mailBar = nil }
                 }
             }
