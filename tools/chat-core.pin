@@ -1,19 +1,18 @@
 # The chat core this app is built with (hearth-chat-core's Swift package and its XCFramework), pinned by sha256.
 # tools/fetch-chat-core.sh reads these lines; a bump changes them in one commit (nothing floats).
-# Release: tag hearth-chat-v0.2.0 of permittivity2/hearth-chat-core (commit 666d4b4, CI run 53109653380; 0.2.0 = chat
-# release 1: the passcode is four generated words, the strict rule, Argon2id 256 MiB, recovery sheet data,
-# wipe_local_chat_store) -- the hashes below are the release's SHA256SUMS-mobile. 0.1.2 = the hardening after the fable-1
-# review; 0.1.1 = stale devices; 0.1.0 = CI run 52993142231.
-version=0.2.0
+# Release: tag hearth-chat-v0.3.0 of permittivity2/hearth-chat-core (commit e017f37, CI run 53234598807; 0.3.0 = chat on
+# the device key: store format v3, no passcode/words at the core level; the words stay for the Vault) -- the hashes below
+# are the release's SHA256SUMS-mobile (the two libraries and the bindings from unzipping it). 0.2.0 = chat release 1.
+version=0.3.0
 # HearthChat-swiftpm-<version>.zip (the local Swift package: Package.swift, the bindings, the XCFramework unzipped)
-swiftpm_sha256=e83d3f09b97e89e49604611d2035efab48d6a8fe8f25eb20f470e7d1e7882420
+swiftpm_sha256=16322ca256311479bf06c2521b46dfe2ca8f60798e3a9e7bd37fab1381f03199
 # HearthChatFFI.xcframework.zip (the SwiftPM binaryTarget checksum, once it is served from a URL)
-xcframework_checksum=a81fb1b5dc2c904105e1d90516193de6cae71045d64e3e84127ec693df710b85
+xcframework_checksum=56ec942f49bc80eba89ed30afb3e7c85bfd1539a4e6d45e35dafad0ddfac590a
 # the two static libraries inside it
-lib_ios_arm64_sha256=cfa44c84acc9d14b242ba3ac1383bc6c80c2bb4cdb9287a686bba38a506148b5
-lib_ios_simulator_sha256=ad09eb3443c122b7b1c88ca29c6a5854c4b06fa2a9e24d3c1fdfca090c8287a6
+lib_ios_arm64_sha256=4312b5199798513b7a2e9e3e7e065848d8cfc0b821acf8f0e4b1722540b83abd
+lib_ios_simulator_sha256=b0c328f4c201bb3f528ff32b79ae4067101e59237abdb46fb44f8cf0fa8e41d0
 # the generated Swift bindings
-bindings_sha256=c9c02a780b8724f759aae4ceea0f68fd0b55e7ee92c412ede7617dbe4a00e447
+bindings_sha256=73dcb43364bbe4a397683b385e8d83435be3c1a6c558ccfafb577fd6d0c70166
 # Where the release files are downloaded from (https only; the sha256s above are enforced either way). A local
 # directory still works: tools/fetch-chat-core.sh DIR (or HEARTH_CHAT_CORE_DIR).
-url=https://github.com/permittivity2/hearth-chat-core/releases/download/hearth-chat-v0.2.0
+url=https://github.com/permittivity2/hearth-chat-core/releases/download/hearth-chat-v0.3.0
