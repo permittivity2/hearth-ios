@@ -75,10 +75,37 @@ extension HearthUITests {
             for n in names {
                 let b = app.buttons["\(prefix)-animal-\(n)"].firstMatch
                 XCTAssertTrue(b.waitForExistence(timeout: w(5)), "no animal \(n)\n\(describe(app))")
-                b.tap()   // a tap scrolls the tile into view (a swipe could scroll the grid's row away)
+                // a tap scrolls the tile into view (a swipe could scroll the grid's row away); on a loaded runner the
+                // tap can be sent while that scroll still moves the grid and land on the tile that slid under it:
+                // wait until the tile stands still; a tile that still needed scrolling and was hit wrong is caught by the
+                // check below, and the next round starts with the grid already in place
+                // "hittable" is true for a tile whose top is hidden under the pinned alpha banner (or the tab bar), and a tap
+                // on its centre then lands on the tile beside it: drag the grid until the whole tile is in the clear
+                let top = (element(app, "chatAlphaLink").exists ? element(app, "chatAlphaLink").frame.maxY : 0) + 8
+                let bottom = (app.tabBars.firstMatch.exists ? app.tabBars.firstMatch.frame.minY : app.frame.maxY) - 8
+                for _ in 0..<8 {
+                    let f = b.frame
+                    if f.minY >= top && f.maxY <= bottom { break }
+                    let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: f.minY < top ? 0.55 : 0.75))
+                    let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: f.minY < top ? 0.75 : 0.55))
+                    from.press(forDuration: 0.05, thenDragTo: to)
+                    usleep(600_000)
+                }
+                var last = b.frame
+                for _ in 0..<15 {
+                    usleep(300_000)
+                    let f = b.frame
+                    if f == last && b.isHittable { break }
+                    last = f
+                }
+                b.tap()
                 let end = Date().addingTimeInterval(w(4))
                 while Date() < end && (b.value as? String) != "picked" { usleep(200_000) }
-                if (b.value as? String) != "picked" { ok = false; break }
+                if (b.value as? String) != "picked" {
+                    print("PICKFAIL \(n) attempt \(attempt) frame \(b.frame) hittable \(b.isHittable) value \(String(describing: b.value)) screen \(app.frame)")
+                    shot("fail-pick-\(attempt)-\(n)")
+                    ok = false; break
+                }
             }
             let count = element(app, "\(prefix)-animal-count")
             let right = ok && count.exists && count.label.hasPrefix("\(names.count) picked")
