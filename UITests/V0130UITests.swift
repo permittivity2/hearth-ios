@@ -34,7 +34,14 @@ extension HearthUITests {
         if !b.exists, app.buttons["keyboardDone"].firstMatch.exists { app.buttons["keyboardDone"].firstMatch.tap() }
         // a row of a form below the screen is not made until it is scrolled to
         if !b.waitForExistence(timeout: w(min(timeout, 3))) { for _ in 0..<6 where !b.exists { app.swipeUp() } }
-        if !b.waitForExistence(timeout: w(timeout)) { shot("fail-\(id)") }
+        // a page that lays itself out again after the first look (Chat settings loads its first section, which pushes the
+        // last rows below the fold and out of the list): look again and scroll again until the time is up
+        let end = Date().addingTimeInterval(w(timeout))
+        while !b.exists && Date() < end {
+            app.swipeUp()
+            _ = b.waitForExistence(timeout: w(2))
+        }
+        if !b.waitForExistence(timeout: w(2)) { shot("fail-\(id)") }
         XCTAssertTrue(b.exists, "no button \(id)\n\(describe(app))")
         for _ in 0..<4 where !b.isHittable { app.swipeUp() }
         b.tap()
