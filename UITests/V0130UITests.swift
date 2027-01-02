@@ -33,17 +33,17 @@ extension HearthUITests {
         let b = app.buttons[id].firstMatch
         if !b.exists, app.buttons["keyboardDone"].firstMatch.exists { app.buttons["keyboardDone"].firstMatch.tap() }
         // a row of a form below the screen is not made until it is scrolled to
-        if !b.waitForExistence(timeout: w(min(timeout, 3))) { for _ in 0..<6 where !b.exists { app.swipeUp() } }
-        // a page that lays itself out again after the first look (Chat settings loads its first section, which pushes the
-        // last rows below the fold and out of the list): look again and scroll again until the time is up
+        _ = b.waitForExistence(timeout: w(min(timeout, 3)))
+        // look and scroll until the button is there and can be touched, or the time is up: a page can lay itself out again
+        // after the first look (a list that loads its first section pushes the last rows below the fold and out of the
+        // list), so "it exists" once is not enough
         let end = Date().addingTimeInterval(w(timeout))
-        while !b.exists && Date() < end {
+        while Date() < end && !(b.exists && b.isHittable) {
+            if !b.exists && b.waitForExistence(timeout: w(1)) { continue }
             app.swipeUp()
-            _ = b.waitForExistence(timeout: w(2))
         }
-        if !b.waitForExistence(timeout: w(2)) { shot("fail-\(id)") }
+        if !b.exists { shot("fail-\(id)") }
         XCTAssertTrue(b.exists, "no button \(id)\n\(describe(app))")
-        for _ in 0..<4 where !b.isHittable { app.swipeUp() }
         b.tap()
     }
 
@@ -87,9 +87,16 @@ extension HearthUITests {
         XCTAssertTrue(element(app, "chatList").waitForExistence(timeout: w(30)), "chat open after first use\n\(describe(app))")
     }
 
+    /// Chat settings has loaded its first section and its devices (the page lays itself out again when they come).
+    func chatSettingsLoaded(_ app: XCUIApplication) {
+        XCTAssertTrue(element(app, "chatWhoMayStart").waitForExistence(timeout: w(20)), "Chat settings\n\(describe(app))")
+        XCTAssertTrue(shownCI(app, "(this phone)", timeout: 20), "the devices\n\(describe(app))")
+    }
+
     /// Forget chat on this phone from the settings (the confirmation's button).
     func chatForget(_ app: XCUIApplication) {
         tapButton(app, "chatSettings")
+        chatSettingsLoaded(app)
         tapButton(app, "chatForget")
         let forget = app.buttons["Forget"].firstMatch
         XCTAssertTrue(forget.waitForExistence(timeout: w(5)))
@@ -284,6 +291,7 @@ extension HearthUITests {
         chatTab(app)
         chatSetUp(app)
         tapButton(app, "chatSettings")
+        chatSettingsLoaded(app)
         tapButton(app, "chatForget")
         let forget = app.buttons["Forget"].firstMatch
         XCTAssertTrue(forget.waitForExistence(timeout: w(5)))
