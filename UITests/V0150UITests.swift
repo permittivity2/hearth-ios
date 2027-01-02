@@ -291,7 +291,12 @@ extension HearthUITests {
             confirm(app, "confirmSignOut", "Sign out")
         }
         signOutOnce()
-        tab(app, "Mail")
+        // the other account's Settings stays on screen; the Mail tab is chosen again until it answers (a tap can land while
+        // the screen is still changing accounts)
+        for _ in 0..<4 where !element(app, "mailList").exists {
+            tab(app, "Mail")
+            _ = element(app, "mailList").waitForExistence(timeout: w(8))
+        }
         XCTAssertTrue(element(app, "mailList").waitForExistence(timeout: w(20)), "one account is left\n\(describe(app))")
         tab(app, "Settings")
         let row = app.buttons["entryCodeRow"].firstMatch
