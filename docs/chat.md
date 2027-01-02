@@ -22,12 +22,46 @@ tools/fetch-chat-core.sh            # from the public release (url= in the pin),
 xcodegen generate                   # project.yml names the local package Packages/HearthChat
 ```
 
-`tools/chat-core.pin` pins the release (0.1.2, hearth-chat-v0.1.2): the sha256 of `HearthChat-swiftpm-0.1.2.zip`, the
+`tools/chat-core.pin` pins the release (0.3.0, hearth-chat-v0.3.0, CI run 53234598807): the sha256 of `HearthChat-swiftpm-0.3.0.zip`, the
 XCFramework zip's SwiftPM checksum, both static libraries and the generated bindings; the script checks every one and
 refuses a mismatch. `url=` in the pin is the release's download address
-(`https://github.com/permittivity2/hearth-chat-core/releases/download/hearth-chat-v0.1.2`, https only;
+(`https://github.com/permittivity2/hearth-chat-core/releases/download/hearth-chat-v0.3.0`, https only;
 `HEARTH_CHAT_CORE_URL` overrides it); a local directory (`DIR` or `HEARTH_CHAT_CORE_DIR`) stands in for the download on
 a machine without the network. CI fetches the same way.
+
+## 0.15.0: chat on the device key (hearth-chat-core 0.3.0, hearthd 0.148.0) -- read this first
+
+**Nothing is typed to open chat any more.** No four words, no passcode, no animals to pick, no unlock window, no wipe-after,
+no chat lock screen, no "Lock now" button. What the rest of this page says about the passcode, the words, the lock and the
+unlock window is **superseded by this section** (the older sections stay as history; `StrictSetup` and the recovery sheet
+are kept, built and unwired, in `App/Sources/Vault/` for the optional Vault's enrolment later).
+
+- **The device key** (`ChatDeviceKey`): 32 random bytes from the core's `generateDeviceKey()`, made once per account at the
+  first use of chat, kept in a Keychain item `WhenUnlockedThisDeviceOnly` (this device, never synchronised, never in a
+  backup), **sealed to a Secure Enclave P-256 key** where the phone has one (the same ECIES as the old device secret). The
+  store is created with `createWithDeviceKey` and opened with `openWithDeviceKey`; the bytes are overwritten after each call.
+  The Simulator has no enclave: the item holds the bytes unsealed (Chat settings say which).
+- **First use** (`ChatSetupView`): a title "Private chat", one sentence -- "Only the people in a chat can read it. Not even
+  <realm name>." (`realm_name` of the account answer, else the realm's domain) -- and one button, **Set up chat**. The account
+  that already has chat elsewhere still sees its warning and its box to tick. After the button chat is open: no "Chat is
+  ready" step.
+- **Opening**: `ChatModel.start` asks the engine (`openStore`): no store = first use; the store opens by itself with the key.
+  Going to the background, and the Entry Code being asked (timeout, cold start, hidden lock), **close the store in memory**
+  (`closeStore`, the keys zeroed, the file stays); coming back opens it again with nothing typed -- unless the Entry Code is
+  being asked: while it is, chat opens nothing (`entry.locked`), and the right code opens it.
+- **Reset** (copy deck 9.5, "Chat has been reset. Set it up again." and one button): every reason that the store cannot be
+  opened and never will be -- a greater `reset_epoch` (hearthd 0.148.0's epoch 2), a 409 `chat_reset_required`, no identity on
+  the relay, a store of the words-locked alpha (`format() == .old`, or an epoch never recorded), a key that is lost
+  (`ChatDeviceKey.Gone`) or another one (`WrongDeviceKey`), a file changed outside the app (`Storage`) -- erases the store
+  AND the key AND the enclave key AND the hint AND the recorded epoch (and whatever the words-locked alpha left in the
+  Keychain: `LegacyChatItems`). `setup_epoch` is sent in `POST /devices` as before (the server requires it).
+- **Settings > Chat** lost every lock item (window, wipe-after, Save the lock setting, the passcode's words); it keeps who may
+  start a chat, message requests, notifications, this account's devices, **Forget chat on this phone** and **Start again**
+  (forget and a new device at once, nothing typed).
+- **Removed**: the core's lock API is no longer linked: `DeviceSecret`, `BootIdProvider`, `SessionKeys`, `RollbackFloor`, the
+  cached unlock, the rollback floor (the core 0.3.0 has none: a test that put an older store copy back, test97, is gone), the
+  passcode input and animal-grid screens of chat, the tamper and unreadable screens (both are a reset now).
+- The app's own gate is the **Entry Code** (`docs/entry-code.md`): optional, phones only, and it is not chat's key.
 
 ## The code
 
@@ -35,7 +69,7 @@ a machine without the network. CI fetches the same way.
 |---|---|
 | `HearthKit/Sources/HearthChatKit` | chat's logic in plain Swift, tested on any Mac with `swift test`: the relay calls (`ChatTransport` over the API client), the sync loop (`ChatSync`: page, the lists the core asks for, the store written, then the ack), the locked background check (`LockedCheck`), the live connection's rule (`LivePolicy`, `LiveConnection`), the passcode screens' steps (`PasscodeSetup`, `AnimalPicks`), the device's records (`ChatNS`, `StoredMessage`, ...), the alpha page's words |
 | `App/Sources/Chat/ChatEngine.swift` | one device of the account on this phone around the core's `ChatClient` (MLS) and `ChatStore` (the encrypted store): first use, the lock, ingesting pages into records, sending, groups, requests, safety numbers, settings -- the twin of the web client's `engine.js`, same records, same words |
-| `App/Sources/Chat/ChatPlatform.swift` | the phone's halves of the store's key: `EnclaveSecret` (the core's `DeviceSecret`), `AppleBootId` (`BootIdProvider`), the store's folder, the background hint |
+| `App/Sources/Chat/ChatPlatform.swift` | the phone's key for the store: `ChatDeviceKey` (0.15.0; the older `EnclaveSecret` / `AppleBootId` of the sections below are gone), the store's folder, the background hint, the recorded epoch, the pending removals |
 | `App/Sources/Chat/ChatModel.swift` | the screens' state per account, the WebSocket |
 | `App/Sources/Chat/*View*.swift` | the screens; `AnimalIcons.swift` draws the 24 animals from `App/Resources/Chat/animals.json` |
 | `App/Sources/Accounts/DemoChat.swift` | `-HearthDemoChat`: the relay in memory (a port of the core's relay model) with Bob and Cat, two real core devices in the app's process, for the UI tests |
@@ -45,6 +79,8 @@ runs on the concurrency pool, and one operation at a time (`ChatGate`) -- a long
 page taken in under it, so 25 seconds of waiting never stop a send.
 
 ## Encrypted at rest, on top of iOS's own
+
+> Superseded by 0.15.0 (above): the data key is wrapped by the device key, not by Argon2id(passcode).
 
 - **The store** (`Application Support/chat/<account>.store`): every record -- the MLS state, the cursor, the
   conversations' names and previews, every message, reactions, verified marks, the search index -- encrypted by the
@@ -64,6 +100,8 @@ page taken in under it, so 25 seconds of waiting never stop a send.
   what waits without opening the store.
 
 ## The lock (Gardner's rules)
+
+> Superseded by 0.15.0 (above): chat has no lock of its own; the Entry Code is the app's gate.
 
 - **The Hearth passcode** is set at first use (it cannot be skipped): a PIN of 6 digits or more, a passphrase of 12
   characters or more, or the **animal grid**: 7 to 10 of 24 animals in order, no repeats (the core's
@@ -128,6 +166,8 @@ identity**, and the relay still holds the account's old devices. The core's rule
   none.
 
 ## 0.14.0: chat release 1 -- the strict setup and the reset (hearth-chat-core 0.2.0, hearthd 0.147.0)
+
+> Superseded by 0.15.0 (above) except the reset's rules, which are kept.
 
 - **The passcode is four words Hearth generates** (`generatePasscodeWords()`: the OS's random source, a 7,772-word list,
   51.7 bits; Argon2id 256 MiB for a new store). The person never invents one. Three steps (`StrictSetup` in HearthChatKit
@@ -235,6 +275,7 @@ the passcode, notifications, this account's chat devices, forget chat on this ph
 
 ## Tests
 
+- 0.15.0: UI test81 (the alpha page, first use in one sentence and one button, a relaunch opens chat with nothing typed), test83 (settings with no lock items, Start again, Forget), test84 (nothing typed after a relaunch), test93 (the key gone: reset, everything erased, the one button), test100 (the setup screen's contents), test101-103 (the three resets, the probe line `store key hint epoch`); the unit tests of the old passcode screens (`ChatPasscodeTests`, `StrictSetupTests`) are kept for the Vault. Entry Code tests: `docs/entry-code.md`.
 - 0.14.0: `StrictSetupTests` and `ResetRuleTests` (HearthKit; the three steps, a wrong word, another order, the epoch rule,
   the 409 code, the device-add body, the watching transport, pending removals after a reset). UI: test100 (the screens,
   hide/show, print sheet, save note, mismatch, Chat is ready), test101 (an alpha store), test102 (a higher relay epoch),

@@ -2,8 +2,8 @@
 
 ```
 Hearth (app target, SwiftUI)
-  HearthApp ── RootView ── OnboardingView | MainView (tabs) + LockView
-  AppModel (@Observable, @MainActor): phase, SuiteAPI, AbilityIndex, Account, Cache, SessionManager, AppLock
+  HearthApp ── RootView ── OnboardingView | MainView (tabs) + EntryGateView (the Entry Code)
+  AppModel (@Observable, @MainActor): phase, SuiteAPI, AbilityIndex, Account, Cache, SessionManager, EntryGate
   Mail/  MailRoot (stack on iPhone, 3-column split on iPad) · MailList · MessageView · ComposeView · OutboxView
   Drive/ DriveRoot · DriveFolder (by id) · Quick Look
   Notes/ NotesRoot (split) · NoteDetail (Markdown) · NoteEditor

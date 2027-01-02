@@ -43,6 +43,8 @@ targets:
         product: HearthCache
       - package: HearthKit
         product: HearthChatKit
+      - package: HearthKit
+        product: HearthEntry
       - package: HearthChat
         product: HearthChat
     info:
@@ -62,7 +64,6 @@ targets:
         UIBackgroundModes: [fetch]
         BGTaskSchedulerPermittedIdentifiers: [$(HEARTH_BUNDLE_ID).mailcheck]
         NSCameraUsageDescription: The camera reads the QR code of your suite's connect link.
-        NSFaceIDUsageDescription: Face ID unlocks the app.
         NSContactsUsageDescription: Import my phone's contacts into Hearth reads the contacts you choose and, after you confirm the list, stores them on your Hearth server in your address book.
         NSPhotoLibraryUsageDescription: A photo you pick goes on a contact or into a message.
         UILaunchScreen:

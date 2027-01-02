@@ -11,6 +11,7 @@ let package = Package(
         .library(name: "HearthAuth", targets: ["HearthAuth"]),
         .library(name: "HearthCache", targets: ["HearthCache"]),
         .library(name: "HearthChatKit", targets: ["HearthChatKit"]),
+        .library(name: "HearthEntry", targets: ["HearthEntry"]),
     ],
     targets: [
         .target(name: "HearthAPI"),
@@ -20,6 +21,8 @@ let package = Package(
         // screens' state): no crypto here -- that is the core's (`HearthChat`, linked by the app only), so these
         // tests run anywhere
         .target(name: "HearthChatKit", dependencies: ["HearthAPI"]),
-        .testTarget(name: "HearthKitTests", dependencies: ["HearthAPI", "HearthAuth", "HearthCache", "HearthChatKit"], resources: [.copy("Fixtures")]),
+        // the Entry Code's rules (phones only; a gate, not encryption): plain Swift with CommonCrypto's PBKDF2
+        .target(name: "HearthEntry"),
+        .testTarget(name: "HearthKitTests", dependencies: ["HearthAPI", "HearthAuth", "HearthCache", "HearthChatKit", "HearthEntry"], resources: [.copy("Fixtures")]),
     ]
 )

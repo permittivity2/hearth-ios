@@ -21,11 +21,11 @@ struct HearthApp: App {
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .background:
-                model.lock.wentToBackground()
+                model.entry.wentToBackground()
                 model.wentToBackground()
                 model.scheduleBackgroundCheck()
             case .active:
-                model.lock.cameBack()
+                model.entry.cameBack()
                 Task { await model.cameToForeground() }
             default: break
             }
@@ -83,10 +83,21 @@ final class NotificationRouter {
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var scenePhase
     private var router = NotificationRouter.shared
 
     var body: some View {
         content
+            .onAppear { HiddenLock.install { model.hiddenLock() } }
+            // the code screen: a window of its own above everything (`EntryGateWindow`)
+            .onChange(of: model.entry.locked && model.phase == .signedIn, initial: true) { _, show in
+                if show { EntryGateWindow.shared.show(model: model) } else { EntryGateWindow.shared.hide() }
+            }
+            .onChange(of: scenePhase) { _, p in
+                guard p == .active else { return }
+                HiddenLock.install { model.hiddenLock() }
+                if model.entry.locked && model.phase == .signedIn { EntryGateWindow.shared.show(model: model) }
+            }
             .onChange(of: router.pending, initial: true) { _, _ in route() }
             .onChange(of: router.chat, initial: true) { _, _ in route() }
             .onChange(of: model.phase) { _, _ in route() }
@@ -114,10 +125,15 @@ struct RootView: View {
             case .signedIn:
                 MainView()
                     .id(model.active?.id ?? "")
+                    // closed behind the Entry Code: nothing of the app is reachable, for a finger or for VoiceOver
+                    .allowsHitTesting(!model.entry.locked)
+                    .accessibilityHidden(model.entry.locked)
                     .overlay {
-                        if model.lock.locked { LockView().transition(.opacity) }
+                        if model.showEntryOffer { EntryOfferView().transition(.opacity) }
                     }
             }
+            // the app switcher's picture (and a screen recording's frame) shows nothing while a code is set
+            if model.entry.hasCode && model.phase == .signedIn && scenePhase != .active { EntryShield() }
         }
     }
 }

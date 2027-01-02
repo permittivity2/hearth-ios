@@ -32,9 +32,11 @@ final class HearthUITests: XCTestCase {
         }
     }
 
-    func launch(reset: Bool = false, lock: Bool = false, offline: Bool = false, extra: [String] = []) -> XCUIApplication {
+    func launch(reset: Bool = false, offline: Bool = false, extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = (reset ? ["-HearthResetState"] : []) + ["-HearthLock", lock ? "on" : "off"] + (offline ? ["-HearthSimulateOffline"] : []) + extra
+        // the first offer of an Entry Code stays out of every test that is not about it (`-HearthEntryOffer on` in those)
+        let offer = extra.contains("-HearthEntryOffer") ? [] : ["-HearthEntryOffer", "off"]
+        app.launchArguments = (reset ? ["-HearthResetState"] : []) + offer + (offline ? ["-HearthSimulateOffline"] : []) + extra
         // `HEARTH_SIGNIN_MODE=private|safari` picks the sign-in sheet for the run (item 10's proof)
         if let m = env["HEARTH_SIGNIN_MODE"] { app.launchArguments += ["-HearthSignInMode", m] }
         app.launch()
@@ -322,15 +324,6 @@ final class HearthUITests: XCTestCase {
         shot("18-drive-subfolder")
     }
 
-    func test07_lockOnColdStart() throws {
-        let app = launch(lock: true)
-        try requireSignedIn(app)
-        // the system's passcode / Face ID sheet comes over the lock screen; the lock screen stays under it
-        XCTAssertTrue(app.buttons["unlockButton"].waitForExistence(timeout: 10), describe(app))
-        sleep(2)
-        shot("20-lock-prompt")
-    }
-
     func test08_offlineCopyAndOutbox() throws {
         guard let user else { throw XCTSkip("no live suite configured") }
         // offline: the lists come from the copy on the device, a sent message waits in the outbox
@@ -373,7 +366,7 @@ final class HearthUITests: XCTestCase {
     func test09_newMailNotification() throws {
         guard let user else { throw XCTSkip("no live suite configured") }
         let app = XCUIApplication()
-        app.launchArguments = ["-HearthLock", "off", "-HearthNotifyOnForeground"]
+        app.launchArguments = ["-HearthEntryOffer", "off", "-HearthNotifyOnForeground"]
         app.launch()
         try requireSignedIn(app)
         // the launch argument switches the notifications on; the system asks once

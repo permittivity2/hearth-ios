@@ -309,25 +309,29 @@ extension HearthUITests {
     /// Live on the suite as the signed-in account: the Amazon copy put in its INBOX by IMAP APPEND (subject below) --
     /// blocked with no request before Allow, the real header block, the source with its parts, Allow once, and
     /// Forward as attachment to the account itself.
-    /// 0.10.1: a fresh install with accounts opens straight to the mail, no lock (the lock is off until Settings turns it
-    /// on). No `-HearthLock` here: the stored setting and its default decide, as on a phone.
-    func test75_lockOffByDefaultOffline() throws {
+    /// 0.15.0: a fresh install with accounts offers an Entry Code once ("Not now" answers it), opens to the mail without one,
+    /// has no Face ID lock any more, and does not ask again at the next launch. Settings has the Entry Code row, Off.
+    func test75_entryCodeOfferedOnceAndOffByDefaultOffline() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-HearthResetState", "-HearthSimulateOffline", "-HearthDemoAccounts"]
         app.launch()
-        XCTAssertTrue(element(app, "mailList").waitForExistence(timeout: 30), describe(app))
+        XCTAssertTrue(element(app, "entryOfferTitle").waitForExistence(timeout: w(30)), "the offer\n\(describe(app))")
         XCTAssertFalse(app.buttons["unlockButton"].exists, describe(app))
+        tapButton(app, "entryOfferNotNow")
+        XCTAssertTrue(element(app, "mailList").waitForExistence(timeout: w(30)), describe(app))
         tab(app, "Settings")
-        let toggle = app.switches["lockToggle"].firstMatch
-        for _ in 0..<6 where !toggle.exists { app.swipeUp(); sleep(1) }
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5), describe(app))
-        XCTAssertEqual(toggle.value as? String, "0", describe(app))
-        // a relaunch, nothing chosen: still no lock
+        XCTAssertFalse(app.switches["lockToggle"].exists, "the Face ID switch is gone")
+        let row = app.buttons["entryCodeRow"].firstMatch
+        for _ in 0..<6 where !row.exists { app.swipeUp(); sleep(1) }
+        XCTAssertTrue(row.waitForExistence(timeout: 5), describe(app))
+        XCTAssertTrue(row.label.contains("Off"), row.label)
+        // a relaunch, nothing chosen: no gate, no second offer
         app.terminate()
         app.launchArguments = ["-HearthSimulateOffline"]
         app.launch()
-        XCTAssertTrue(element(app, "mailList").waitForExistence(timeout: 30), describe(app))
-        XCTAssertFalse(app.buttons["unlockButton"].exists, describe(app))
+        XCTAssertTrue(element(app, "mailList").waitForExistence(timeout: w(30)), describe(app))
+        XCTAssertFalse(element(app, "entryOfferTitle").exists, describe(app))
+        XCTAssertFalse(element(app, "entryGateTitle").exists, describe(app))
     }
 
     func test74_amazonRoundcubeWayLive() throws {

@@ -13,7 +13,7 @@ enum ChatRoute: Hashable {
 }
 
 /// The Chat tab: Hearth Chat, end-to-end encrypted (hearth-chat-core). The alpha notice on every screen; first use
-/// (the Hearth passcode), the lock, the conversations and Requests, a thread, a new chat by exact address, groups,
+/// (one button), the conversations and Requests, a thread, a new chat by exact address, groups,
 /// safety numbers, settings. A realm whose index lists no chat relay shows the one line it always did.
 struct ChatView: View {
     @Environment(AppModel.self) private var model
@@ -50,7 +50,7 @@ struct ChatDestination: View {
             case .alpha: AlphaPageView()
             }
         }
-        // a pushed screen of a locked chat shows nothing of it
+        // a pushed screen of a closed chat shows nothing of it
         .overlay { if chat.phase != .open && route != .alpha { ChatLockedCover() } }
     }
 }
@@ -61,7 +61,7 @@ struct ChatLockedCover: View {
             Theme.background.ignoresSafeArea()
             VStack(spacing: 10) {
                 Image(systemName: "lock.fill").font(.system(size: 36)).foregroundStyle(Theme.tint)
-                Text("Chat is locked. Go back to unlock it.").foregroundStyle(Theme.secondaryText)
+                Text("Chat is closed. Go back to open it.").foregroundStyle(Theme.secondaryText)
             }
         }
     }
@@ -146,34 +146,10 @@ struct ChatHome: View {
                 ChatSetupView(chat: chat, check: check)
             case .needsCode(let reason):
                 ChatCodeView(chat: chat, reason: reason)
-            case .tampered:
-                VStack(spacing: 14) {
-                    Image(systemName: "exclamationmark.octagon").font(.system(size: 40)).foregroundStyle(Theme.danger)
-                    Text("Chat on this phone was changed outside the app").font(.title3.bold()).multilineTextAlignment(.center).accessibilityIdentifier("chatTampered")
-                    Text("The chat store on this phone does not match what the app wrote last (an older copy was put back, or the file was edited), so it is not opened. Nothing was counted as a wrong passcode. You can set chat up again: you start with no history here, and the people you chat with see your safety number change.")
-                        .multilineTextAlignment(.center).foregroundStyle(Theme.secondaryText)
-                    Button("Set chat up again") { Task { await chat.dropUnreadable() } }
-                        .buttonStyle(.borderedProminent).tint(Theme.accent)
-                        .accessibilityIdentifier("chatSetUpAgainTampered")
-                }
-                .padding(24)
-                Spacer()
-            case .unreadable:
-                VStack(spacing: 14) {
-                    Image(systemName: "key.slash").font(.system(size: 40)).foregroundStyle(Theme.danger)
-                    Text("Chat on this phone cannot be opened").font(.title3.bold()).accessibilityIdentifier("chatUnreadable")
-                    Text("This phone\u{2019}s key for chat is gone (the app was restored from a backup, or the Keychain was reset), so the messages stored here cannot be read with any passcode. Nothing was counted as a wrong passcode. You can set chat up again: you start with no history here, and the people you chat with see your safety number change.")
-                        .multilineTextAlignment(.center).foregroundStyle(Theme.secondaryText)
-                    Button("Set chat up again") { Task { await chat.dropUnreadable() } }
-                        .buttonStyle(.borderedProminent).tint(Theme.accent)
-                        .accessibilityIdentifier("chatSetUpAgain")
-                }
-                .padding(24)
-                Spacer()
-            case .locked:
-                ChatUnlockView(chat: chat)
+            case .closed:
+                Spacer(); ProgressView().accessibilityIdentifier("chatClosed"); Spacer()
             case .open:
-                if chat.justSetUp { ChatReadyView(chat: chat) } else { ChatListView(chat: chat) }
+                ChatListView(chat: chat)
             case .removed(let w):
                 VStack(spacing: 14) {
                     Text("This phone is no longer a chat device").font(.title3.bold())
@@ -255,8 +231,6 @@ struct ChatListView: View {
         .safeAreaInset(edge: .bottom) { LiveLine(state: chat.live) }
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Button { Task { await chat.lockNow() } } label: { Image(systemName: "lock") }
-                    .accessibilityLabel("Lock now").accessibilityIdentifier("chatLockNow")
                 NavigationLink(value: ChatRoute.settings) { Image(systemName: "gearshape") }
                     .accessibilityLabel("Chat settings").accessibilityIdentifier("chatSettings")
                 Button { showNew = true } label: { Image(systemName: "square.and.pencil") }

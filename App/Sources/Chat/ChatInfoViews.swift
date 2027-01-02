@@ -199,18 +199,16 @@ enum QRCode {
     }
 }
 
-/// Chat's settings: who may start a chat with me, message requests (the realm's `chat-settings`); the lock (when it
-/// asks, the wipe, the passcode); notifications (content-free); this account's chat devices; forget chat here.
+/// Chat's settings: who may start a chat with me, message requests (the realm's `chat-settings`); notifications (content-free); this account's chat devices; forget chat here.
 struct ChatSettingsView: View {
     @Environment(AppModel.self) private var model
     let chat: ChatModel
     @State private var settings: ChatSettings?
-    @State private var window: UnlockWindowChoice = .everyOpen
-    @State private var wipe = 0
     @State private var devices: [ChatDeviceRow] = []
     @State private var error: String?
     @State private var saved: String?
     @State private var confirmForget = false
+    @State private var confirmStartAgain = false
     @State private var notify = UserDefaults.standard.bool(forKey: ChatModel.notifyKey)
     @State private var loaded = false
 
@@ -228,18 +226,6 @@ struct ChatSettingsView: View {
                 } else { ProgressView() }
             } header: { Text("Who can start a chat with me") } footer: {
                 Text("Nobody can search for you: only someone who types your exact address can find you at all. With message requests on, a first message from someone new waits in Requests until you answer.")
-            }
-            Section {
-                Picker("Ask for the passcode", selection: $window) {
-                    ForEach(UnlockWindowChoice.allCases) { Text($0.label).tag($0) }
-                }
-                .accessibilityIdentifier("chatLockWindow")
-                WipePicker(wipe: $wipe)
-                Button("Save the lock setting") { Task { await saveLock() } }
-                    .disabled(window == chat.lockFacts.window && wipe == chat.lockFacts.wipeAfter)
-                    .accessibilityIdentifier("chatSaveLock")
-            } header: { Text("The lock") } footer: {
-                Text("Your passcode is \(kindWords) (Hearth made them; it cannot reset or change them: to get new ones, forget chat on this phone and set it up again). Chat asks for it \(chat.lockFacts.window.words), and always after the phone restarts. \(chat.lockFacts.wipeAfter > 0 ? String(localized: "After \(chat.lockFacts.wipeAfter) wrong passcodes in a row, chat on this phone is erased.") : String(localized: "Wrong passcodes are never erased: each wrong guess past four waits longer.")) Chat has its own lock, apart from the app's Face ID lock.")
             }
             Section {
                 Toggle("Notify me of new messages", isOn: Binding(get: { notify }, set: { v in Task { await setNotify(v) } }))
@@ -267,11 +253,12 @@ struct ChatSettingsView: View {
                 Text("Each browser and app you chat from is a device of its own, with its own copy of what it received. History does not move between them.")
             }
             Section {
-                LabeledContent("Encrypted on this phone", value: EnclaveSecret.enclave ? String(localized: "with the Secure Enclave") : String(localized: "with the Keychain (no Secure Enclave here)"))
+                LabeledContent("Encrypted on this phone", value: ChatDeviceKey.enclave ? String(localized: "with this phone\u{2019}s key, in the Secure Enclave") : String(localized: "with this phone\u{2019}s key, in the Keychain (no Secure Enclave here)"))
                 LabeledContent("Chat core", value: coreVersion())
                 Button("Forget chat on this phone", role: .destructive) { confirmForget = true }.accessibilityIdentifier("chatForget")
+                Button("Start again", role: .destructive) { confirmStartAgain = true }.accessibilityIdentifier("chatStartAgain")
             } footer: {
-                Text("Forgetting deletes every message on this phone and removes it from your chat devices.")
+                Text("Forgetting deletes every message on this phone and removes it from your chat devices. Start again does that and makes a new chat device for this phone at once; the people you chat with see your safety number change.")
             }
         }
         .hearthList()
@@ -289,10 +276,13 @@ struct ChatSettingsView: View {
         .task {
             guard !loaded else { return }
             loaded = true
-            window = chat.lockFacts.window
-            wipe = chat.lockFacts.wipeAfter
             do { settings = try await chat.engine.settings() } catch { self.error = chatWords(error) }
             await loadDevices()
+        }
+        .confirmationDialog("Start chat again on this phone?", isPresented: $confirmStartAgain, titleVisibility: .visible) {
+            Button("Start again", role: .destructive) { Task { model.chatPath = []; await chat.startAgain() } }
+        } message: {
+            Text("Every message stored here is deleted and this phone gets a new chat device. This cannot be undone.")
         }
         .confirmationDialog("Forget chat on this phone?", isPresented: $confirmForget, titleVisibility: .visible) {
             Button("Forget", role: .destructive) { Task { await chat.forget(); model.chatPath = [] } }
@@ -301,22 +291,10 @@ struct ChatSettingsView: View {
         }
     }
 
-    private var kindWords: String {
-        switch chat.lockFacts.kind { case .words: String(localized: "your four words"); case .pin: String(localized: "a PIN"); case .passphrase: String(localized: "a passphrase"); case .animals: String(localized: "your ten animals") }
-    }
-
     private func save(who: ChatSettings.Who? = nil, requests: Bool? = nil) {
         Task {
             do { settings = try await chat.engine.setSettings(who: who, requests: requests); saved = String(localized: "Saved.") } catch { self.error = chatWords(error) }
         }
-    }
-
-    private func saveLock() async {
-        do {
-            try await chat.engine.setLock(window: window.core, wipeAfter: UInt32(wipe))
-            await chat.readLockFacts()
-            saved = String(localized: "The new lock setting is in place.")
-        } catch { self.error = chatWords(error) }
     }
 
     private func loadDevices() async {

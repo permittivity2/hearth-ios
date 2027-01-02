@@ -45,9 +45,9 @@ The phone's own contacts reach the suggestions only by being imported into the H
 made from the phone's identifier, a ledger of hashes on the device so the next import sends only what changed).
 
 ## The lock
-`LocalAuthentication` with `deviceOwnerAuthentication`: Face ID or Touch ID, the passcode as the fallback. On by
-default after sign-in on a device with a passcode; asked at a cold start and after five minutes in the background;
-Settings turns it off. A device with no passcode cannot lock the app and Settings says so.
+Since 0.15.0 the app's only lock is the optional **Entry Code** (`docs/entry-code.md`): asked at a cold start, after the
+entry timeout (15 minutes by default) and after the hidden lock; Face ID, Touch ID and the phone's passcode no longer open the
+app. While it asks, a background check's new-mail notification says only "New mail" or a count.
 
 ## Quick Look
 A drive file or a mail attachment is downloaded into `Documents/Downloads/` (visible in the Files app: the app

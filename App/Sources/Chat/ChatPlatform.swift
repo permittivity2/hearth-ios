@@ -4,36 +4,24 @@ import CryptoKit
 import HearthChat
 import HearthChatKit
 
-/// The phone's half of the chat store's key (hearth-chat-core's `DeviceSecret`, `docs/mobile-bindings.md` in the
-/// core): 32 random bytes made once per account on this phone, kept in a Keychain item that never leaves it
-/// (`WhenUnlockedThisDeviceOnly`, never synchronised to iCloud) -- **encrypted to a Secure Enclave P-256 key**
-/// (ECIES, `SecKeyCreateEncryptedData`) wherever the phone has one, so a copy of the Keychain alone cannot answer. `mix`
-/// decrypts it inside this call, answers HMAC-SHA-256(challenge) under it, and overwrites the plain bytes.
+/// The phone's own key for the chat store (hearth-chat-core 0.3.0, `docs/mobile-bindings.md` in the core): 32 random bytes
+/// from the core's `generateDeviceKey()`, made ONCE per account on this phone at the first use of chat, and kept in a
+/// Keychain item that never leaves it (`WhenUnlockedThisDeviceOnly`, never synchronised to iCloud, never in a backup)
+/// -- **encrypted to a Secure Enclave P-256 key** (ECIES, `SecKeyCreateEncryptedData`) wherever the phone has one, so a
+/// copy of the Keychain alone cannot answer. Nobody types anything to get it: the store opens by itself when the app is
+/// let in (the Entry Code, if the person has one, is the app's own gate and never touches this).
 ///
-/// Where there is no Secure Enclave (the Simulator) the item holds the 32 bytes unencrypted, still
-/// `WhenUnlockedThisDeviceOnly`; `ChatSecurityFacts` says which. Losing the item (the app deleted, the Keychain reset, a
-/// backup restored onto another phone) makes the store unreadable: that is the point.
-final class EnclaveSecret: DeviceSecret, @unchecked Sendable {
-    let account: String
-    private let lock = NSLock()
-    private var mayCreate = false
-    /// The reason `mix` answers when the store exists but its Keychain secret does not (restored from a backup, the
-    /// Keychain reset): never a fresh secret then -- every unlock would read as a wrong passcode (review 4, 6/8).
-    static let goneReason = "this phone's key for chat is gone"
+/// Where there is no Secure Enclave (the Simulator) the item holds the 32 bytes unsealed, still `WhenUnlockedThisDeviceOnly`;
+/// `enclave` says which. Losing the item (the app deleted and put back, the Keychain reset, a backup restored onto another
+/// phone) makes the store unreadable: that is the point, and chat is then reset (it says so, one button).
+enum ChatDeviceKey {
+    /// What `load` says when the store is there but its key is not.
+    struct Gone: Error, LocalizedError { var errorDescription: String? { "this phone\u{2019}s key for chat is gone" } }
 
-    /// Only first use makes a secret: around `ChatStore.create` (after the old item, if any, was erased: a fresh
-    /// store gets a fresh secret, never one an earlier install left in the Keychain).
-    func creating<T>(_ f: () throws -> T) rethrows -> T {
-        lock.lock(); mayCreate = true; lock.unlock()
-        defer { lock.lock(); mayCreate = false; lock.unlock() }
-        return try f()
-    }
-    static var service: String { AppConfig.bundleId + ".chat-secret" }
+    static var service: String { AppConfig.bundleId + ".chat-devicekey" }
     static func keyTag(_ account: String) -> Data { Data((AppConfig.bundleId + ".chat-enclave." + account).utf8) }
 
-    init(account: String) { self.account = account }
-
-    /// Whether this phone wraps the secret with its Secure Enclave.
+    /// Whether this phone seals the key with its Secure Enclave.
     static var enclave: Bool {
         #if targetEnvironment(simulator)
         return false
@@ -42,131 +30,112 @@ final class EnclaveSecret: DeviceSecret, @unchecked Sendable {
         #endif
     }
 
-    func mix(challenge: Data) throws -> Data {
-        lock.lock(); defer { lock.unlock() }
-        var secret = try loadOrCreate()
-        defer { secret.withUnsafeMutableBytes { p in if let b = p.baseAddress { _ = memset_s(b, p.count, 0, p.count) } } }
-        return Data(HMAC<SHA256>.authenticationCode(for: challenge, using: SymmetricKey(data: secret)))
-    }
-
-    // MARK: the Keychain item: one byte saying how it is kept (1 = sealed to the enclave key, 0 = plain), then the bytes
-
-    private func query() -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Self.service, kSecAttrAccount as String: account,
+    private static func query(_ account: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account,
          kSecAttrSynchronizable as String: kCFBooleanFalse as Any]
     }
 
-    private func loadOrCreate() throws -> Data {
-        var q = query()
+    static func exists(account: String) -> Bool {
+        var q = query(account)
+        q[kSecReturnAttributes as String] = true
+        return SecItemCopyMatching(q as CFDictionary, nil) == errSecSuccess
+    }
+
+    /// The 32 bytes (the caller zeroes them after the call). `Gone` when there is no item.
+    static func load(account: String) throws -> Data {
+        var q = query(account)
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
         var out: CFTypeRef?
         let st = SecItemCopyMatching(q as CFDictionary, &out)
-        if st == errSecSuccess, let stored = out as? Data, let first = stored.first {
-            let body = stored.dropFirst()
-            if first == 1 { return try unseal(Data(body)) }
-            return Data(body)
-        }
-        guard st == errSecItemNotFound else { throw PlatformError.Failed(reason: "the Keychain answered \(st)") }
-        guard mayCreate else { throw PlatformError.Failed(reason: Self.goneReason) }
-        var fresh = Data(count: 32)
-        let r = fresh.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, 32, $0.baseAddress!) }
-        guard r == errSecSuccess else { throw PlatformError.Failed(reason: "no random bytes") }
-        let stored: Data = Self.enclave ? Data([1]) + (try seal(fresh)) : Data([0]) + fresh
-        var add = query()
+        if st == errSecItemNotFound { throw Gone() }
+        guard st == errSecSuccess, let stored = out as? Data, let first = stored.first else { throw ChatProblem("The Keychain answered \(st).") }
+        let body = Data(stored.dropFirst())
+        if first == 1 { return try unseal(body, account: account) }
+        return body
+    }
+
+    /// First use: a NEW key from the core, kept (any item an earlier install left is replaced). Returns the bytes.
+    static func make(account: String) throws -> Data {
+        erase(account: account)
+        let fresh = try generateDeviceKey()
+        let stored: Data = enclave ? Data([1]) + (try seal(fresh, account: account)) : Data([0]) + fresh
+        var add = query(account)
         add[kSecValueData as String] = stored
         add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        let a = SecItemAdd(add as CFDictionary, nil)
-        guard a == errSecSuccess else { throw PlatformError.Failed(reason: "the Keychain refused the secret (\(a))") }
+        let st = SecItemAdd(add as CFDictionary, nil)
+        guard st == errSecSuccess else { throw ChatProblem("The Keychain refused this phone\u{2019}s key for chat (\(st)).") }
         return fresh
     }
 
-    private func enclaveKey(create: Bool) throws -> SecKey {
-        let tag = Self.keyTag(account)
+    private static func enclaveKey(_ account: String, create: Bool) throws -> SecKey {
+        let tag = keyTag(account)
         let find: [String: Any] = [kSecClass as String: kSecClassKey, kSecAttrApplicationTag as String: tag,
                                    kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom, kSecReturnRef as String: true]
         var ref: CFTypeRef?
         if SecItemCopyMatching(find as CFDictionary, &ref) == errSecSuccess, let k = ref { return k as! SecKey }
-        guard create else { throw PlatformError.Failed(reason: Self.goneReason) }
+        guard create else { throw Gone() }
         var e: Unmanaged<CFError>?
         guard let ac = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, .privateKeyUsage, &e) else {
-            throw PlatformError.Failed(reason: "no access control for the enclave key")
+            throw ChatProblem("No access control for the enclave key.")
         }
         let attrs: [String: Any] = [
             kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom, kSecAttrKeySizeInBits as String: 256,
             kSecAttrTokenID as String: kSecAttrTokenIDSecureEnclave,
             kSecPrivateKeyAttrs as String: [kSecAttrIsPermanent as String: true, kSecAttrApplicationTag as String: tag, kSecAttrAccessControl as String: ac],
         ]
-        guard let k = SecKeyCreateRandomKey(attrs as CFDictionary, &e) else { throw PlatformError.Failed(reason: "the Secure Enclave made no key") }
+        guard let k = SecKeyCreateRandomKey(attrs as CFDictionary, &e) else { throw ChatProblem("The Secure Enclave made no key.") }
         return k
     }
 
-    private func seal(_ plain: Data) throws -> Data {
-        let key = try enclaveKey(create: true)
-        guard let pub = SecKeyCopyPublicKey(key) else { throw PlatformError.Failed(reason: "no public half of the enclave key") }
+    private static func seal(_ plain: Data, account: String) throws -> Data {
+        let key = try enclaveKey(account, create: true)
+        guard let pub = SecKeyCopyPublicKey(key) else { throw ChatProblem("No public half of the enclave key.") }
         var e: Unmanaged<CFError>?
         guard let c = SecKeyCreateEncryptedData(pub, .eciesEncryptionCofactorVariableIVX963SHA256AESGCM, plain as CFData, &e) else {
-            throw PlatformError.Failed(reason: "the enclave key did not encrypt")
+            throw ChatProblem("The enclave key did not encrypt.")
         }
         return c as Data
     }
 
-    private func unseal(_ sealed: Data) throws -> Data {
-        let key = try enclaveKey(create: false)
+    private static func unseal(_ sealed: Data, account: String) throws -> Data {
+        let key = try enclaveKey(account, create: false)
         var e: Unmanaged<CFError>?
         guard let p = SecKeyCreateDecryptedData(key, .eciesEncryptionCofactorVariableIVX963SHA256AESGCM, sealed as CFData, &e) else {
-            throw PlatformError.Failed(reason: "the Secure Enclave did not decrypt the chat secret")
+            throw Gone()
         }
         return p as Data
     }
 
-    /// Chat forgotten on this phone: the secret and the enclave key go too.
+    /// Chat forgotten or reset on this phone: the key and the enclave key go too.
     static func erase(account: String) {
-        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
-        SecItemDelete(q as CFDictionary)
-        let k: [String: Any] = [kSecClass as String: kSecClassKey, kSecAttrApplicationTag as String: keyTag(account)]
-        SecItemDelete(k as CFDictionary)
+        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account] as CFDictionary)
+        SecItemDelete([kSecClass as String: kSecClassKey, kSecAttrApplicationTag as String: keyTag(account)] as CFDictionary)
     }
+
+    /// Bytes overwritten after use.
+    static func zero(_ d: inout Data) { d.withUnsafeMutableBytes { p in if let b = p.baseAddress { _ = memset_s(b, p.count, 0, p.count) } } }
 }
 
-/// The core's `BootIdProvider`: an id that stays while the phone is up and changes at every restart, so a daily or
-/// weekly unlock never outlives a restart (Gardner's rule: the passcode always after a restart). `kern.bootsessionuuid`,
-/// else the boot time. In the Simulator those are the Mac's, so the Simulator's own launchd (its process and start
-/// time) is added: a reboot of the Simulator then counts as a restart, as on a phone.
-final class AppleBootId: BootIdProvider, @unchecked Sendable {
-    func bootId() throws -> String {
-        var id = Self.sysctlString("kern.bootsessionuuid").map { "bs:" + $0 } ?? Self.bootTime().map { "bt:\($0)" } ?? ""
-        guard !id.isEmpty else { throw PlatformError.Failed(reason: "the phone did not say when it started") }
-        #if targetEnvironment(simulator)
-        let pp = getppid()
-        id += ":sim:\(pp):\(Self.startTime(of: pp))"
-        #endif
-        return id
+/// The items of chat release 1 (0.14.0: the words-locked store) that no longer exist: a reset or a forget removes them
+/// too, so nothing of the alpha stays in the Keychain. Their names are kept here only to delete them.
+enum LegacyChatItems {
+    static func erase(account: String) {
+        let base = AppConfig.bundleId
+        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: base + ".chat-secret", kSecAttrAccount as String: account] as CFDictionary)
+        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: base + ".chat-floor", kSecAttrAccount as String: account] as CFDictionary)
+        // the cached unlock's items: one per name, the account attribute "<account>|<name>"
+        let all: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: base + ".chat-session",
+                                  kSecReturnAttributes as String: true, kSecMatchLimit as String: kSecMatchLimitAll]
+        var out: CFTypeRef?
+        if SecItemCopyMatching(all as CFDictionary, &out) == errSecSuccess, let rows = out as? [[String: Any]] {
+            for r in rows {
+                guard let a = r[kSecAttrAccount as String] as? String, a.hasPrefix(account + "|") else { continue }
+                SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: base + ".chat-session", kSecAttrAccount as String: a] as CFDictionary)
+            }
+        }
     }
-
-    static func sysctlString(_ name: String) -> String? {
-        var size = 0
-        guard sysctlbyname(name, nil, &size, nil, 0) == 0, size > 0 else { return nil }
-        var buf = [CChar](repeating: 0, count: size)
-        guard sysctlbyname(name, &buf, &size, nil, 0) == 0 else { return nil }
-        let s = String(cString: buf)
-        return s.isEmpty ? nil : s
-    }
-
-    static func bootTime() -> Int? {
-        var tv = timeval()
-        var size = MemoryLayout<timeval>.size
-        guard sysctlbyname("kern.boottime", &tv, &size, nil, 0) == 0 else { return nil }
-        return Int(tv.tv_sec)
-    }
-
-    static func startTime(of pid: pid_t) -> Int {
-        var info = kinfo_proc()
-        var size = MemoryLayout<kinfo_proc>.stride
-        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
-        guard sysctl(&mib, 4, &info, &size, nil, 0) == 0 else { return 0 }
-        return Int(info.kp_proc.p_starttime.tv_sec)
-    }
+    static var services: [String] { [".chat-secret", ".chat-floor", ".chat-session"].map { AppConfig.bundleId + $0 } }
 }
 
 /// Where the store lives: Application Support/chat/, never in a backup (`isExcludedFromBackup` on the folder), files
@@ -293,110 +262,10 @@ enum PendingRemovalStore {
     }
 }
 
-/// The core's `SessionKeys` (0.1.2): where the **session secret** of a cached unlock (the daily / weekly window) is
-/// kept, outside the store file, so the window survives the app's process being ended (iOS ends a background app at
-/// will) and nothing else does:
-/// - one Keychain item per account and name (service `<bundle>.chat-session`, account `<account>|<name>`),
-///   `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` (readable only while the phone is unlocked, never backed up, never
-///   synchronised), holding JSON `{boot, expires, secret}`: the boot id (`AppleBootId`) it was written in, the expiry
-///   (now + the core's `ttlMs`: the window), the 32 bytes;
-/// - `get` answers the secret only while the phone is on the SAME boot and before the expiry; otherwise it deletes
-///   the item and answers nothing (so a restart, or the end of the window, always means the passcode);
-/// - `remove` deletes it (Lock now, a new window, Forget).
-/// The store binds the cached unlock to the boot id as well (the key derivation), so a copied item is useless after a
-/// restart either way.
-final class KeychainSessionKeys: SessionKeys, @unchecked Sendable {
-    let account: String
-    let boot: AppleBootId
-    static var service: String { AppConfig.bundleId + ".chat-session" }
-    init(account: String, boot: AppleBootId = AppleBootId()) { self.account = account; self.boot = boot }
-
-    private struct Entry: Codable { var boot: String; var expires: Double; var secret: Data }
-
-    private func query(_ name: String) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Self.service,
-         kSecAttrAccount as String: "\(account)|\(name)", kSecAttrSynchronizable as String: kCFBooleanFalse as Any]
-    }
-
-    func put(name: String, secret: Data, ttlMs: UInt64) throws {
-        let e = Entry(boot: try boot.bootId(), expires: Date().timeIntervalSince1970 + Double(ttlMs) / 1000, secret: secret)
-        guard let d = try? JSONEncoder().encode(e) else { throw PlatformError.Failed(reason: "the session secret could not be kept") }
-        SecItemDelete(query(name) as CFDictionary)
-        var add = query(name)
-        add[kSecValueData as String] = d
-        add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        let st = SecItemAdd(add as CFDictionary, nil)
-        guard st == errSecSuccess else { throw PlatformError.Failed(reason: "the Keychain refused the session secret (\(st))") }
-    }
-
-    func get(name: String) throws -> Data? {
-        var q = query(name)
-        q[kSecReturnData as String] = true
-        q[kSecMatchLimit as String] = kSecMatchLimitOne
-        var out: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data,
-              let e = try? JSONDecoder().decode(Entry.self, from: d) else { return nil }
-        guard e.boot == (try? boot.bootId()), Date().timeIntervalSince1970 < e.expires else {
-            SecItemDelete(query(name) as CFDictionary)
-            return nil
-        }
-        return e.secret
-    }
-
-    func remove(name: String) throws { SecItemDelete(query(name) as CFDictionary) }
-
-    static func erase(account: String) {
-        // every name of the account (the account attribute starts with "<account>|")
-        let all: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
-                                  kSecReturnAttributes as String: true, kSecMatchLimit as String: kSecMatchLimitAll]
-        var out: CFTypeRef?
-        guard SecItemCopyMatching(all as CFDictionary, &out) == errSecSuccess, let rows = out as? [[String: Any]] else { return }
-        for r in rows {
-            guard let a = r[kSecAttrAccount as String] as? String, a.hasPrefix(account + "|") else { continue }
-            SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: a] as CFDictionary)
-        }
-    }
-}
-
-/// The core's `RollbackFloor` (0.1.2): the highest store generation this phone has seen, per account, in the
-/// Keychain (this device only, after the first unlock). A store file older than it (a backup put back, a copy from
-/// before) is refused as changed outside the app. Reset when the store is erased or made anew.
-final class KeychainRollbackFloor: RollbackFloor, @unchecked Sendable {
-    let account: String
-    static var service: String { AppConfig.bundleId + ".chat-floor" }
-    init(account: String) { self.account = account }
-    private var q: [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Self.service, kSecAttrAccount as String: account]
-    }
-    func floor() throws -> UInt64 {
-        var r = q
-        r[kSecReturnData as String] = true
-        r[kSecMatchLimit as String] = kSecMatchLimitOne
-        var out: CFTypeRef?
-        guard SecItemCopyMatching(r as CFDictionary, &out) == errSecSuccess, let d = out as? Data,
-              let s = String(data: d, encoding: .utf8), let n = UInt64(s) else { return 0 }
-        return n
-    }
-    func setFloor(generation: UInt64) throws {
-        guard generation > (try floor()) else { return }
-        let d = Data(String(generation).utf8)
-        if SecItemUpdate(q as CFDictionary, [kSecValueData as String: d] as CFDictionary) == errSecItemNotFound {
-            var add = q
-            add[kSecValueData as String] = d
-            add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-            let st = SecItemAdd(add as CFDictionary, nil)
-            guard st == errSecSuccess else { throw PlatformError.Failed(reason: "the Keychain refused the rollback floor (\(st))") }
-        }
-    }
-    static func erase(account: String) {
-        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account] as CFDictionary)
-    }
-}
-
 #if DEBUG
 /// `-HearthDemoChatProbe` (the UI tests): which of the phone's own chat items exist, as one line -- the reset screen
-/// shows it so a test can see that the store file AND the Keychain items the core cannot reach (the device secret, the
-/// hint, the recorded epoch, the rollback floor, the session secret) are gone.
+/// shows it so a test can see that the store file AND the Keychain items the core cannot reach (the device key, the
+/// hint, the recorded epoch) are gone.
 enum ChatLocalProbe {
     static func summary(account: String) -> String {
         func has(_ service: String, _ acct: String? = nil, prefix: Bool = false) -> Bool {
@@ -410,9 +279,8 @@ enum ChatLocalProbe {
         }
         let store = FileManager.default.fileExists(atPath: ChatFiles.folder.appendingPathComponent("\(account).store").path)
         let parts: [(String, Bool)] = [
-            ("store", store), ("secret", has(EnclaveSecret.service, account)), ("hint", has(ChatHintStore.service, account)),
-            ("epoch", has(ChatEpochStore.service, account)), ("floor", has(KeychainRollbackFloor.service, account)),
-            ("session", has(KeychainSessionKeys.service, account + "|", prefix: true)),
+            ("store", store), ("key", has(ChatDeviceKey.service, account)), ("hint", has(ChatHintStore.service, account)),
+            ("epoch", has(ChatEpochStore.service, account)),
         ]
         return parts.map { "\($0.0):\($0.1 ? "present" : "gone")" }.joined(separator: " ")
     }

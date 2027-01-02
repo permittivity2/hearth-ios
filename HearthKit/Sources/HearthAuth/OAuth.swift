@@ -100,14 +100,14 @@ public struct PKCE: Sendable, Hashable {
 }
 
 /// The authorization request (`docs/login.md`): code + PKCE S256, the scopes, the API as the resource, the address
-/// a connect link named as `login_hint`.
+/// a connect link named as `login_hint`; `forceLogin` adds `prompt=login`.
 public struct AuthorizationRequest: Sendable, Hashable {
     public let url: URL
     public let state: String
     public let pkce: PKCE
     public let redirectUri: String
 
-    public init(oauth: OAuthMetadata, suite: Suite, clientId: String, redirectUri: String, loginHint: String?, pkce: PKCE = .make(), state: String = PKCE.randomState()) {
+    public init(oauth: OAuthMetadata, suite: Suite, clientId: String, redirectUri: String, loginHint: String?, forceLogin: Bool = false, pkce: PKCE = .make(), state: String = PKCE.randomState()) {
         var c = URLComponents(string: oauth.authorizationEndpoint)!
         var items = [
             URLQueryItem(name: "response_type", value: "code"),
@@ -120,6 +120,9 @@ public struct AuthorizationRequest: Sendable, Hashable {
             URLQueryItem(name: "resource", value: suite.apiBase.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))),
         ]
         if let loginHint, !loginHint.isEmpty { items.append(URLQueryItem(name: "login_hint", value: loginHint)) }
+        // "Forgot it?" (the Entry Code): ask for the password again even when the browser still has a session. A suite
+        // that ignores it behaves as an ordinary sign-in.
+        if forceLogin { items.append(URLQueryItem(name: "prompt", value: "login")) }
         c.queryItems = (c.queryItems ?? []) + items
         c.percentEncodedQuery = c.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         self.url = c.url!

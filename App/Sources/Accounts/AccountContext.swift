@@ -55,6 +55,16 @@ final class AccountContext: Identifiable {
     /// `username@basedomain` (the header's label, the menu's rows, a notification's subtitle).
     var label: String { AccountLabel.address(email: account?.email ?? email, baseDomain: suite.baseDomain) }
 
+    /// The realm's name as a person knows it ("MailMasker"): the suite's `realm_name`, else the base domain. The optional
+    /// service is "<this name> Vault", never "Hearth Vault".
+    var realmDisplayName: String {
+        let n = account?.realmName?.trimmingCharacters(in: .whitespaces) ?? ""
+        return n.isEmpty ? suite.baseDomain : n
+    }
+
+    /// The realm's numbers for the Entry Code (the fallbacks 15 and 40320 when the suite sends none).
+    var entryCodeRules: EntryCodeRules { account?.app?.entryCode ?? EntryCodeRules() }
+
     /// The account's address as the suite has it.
     var address: String? { account?.email ?? email }
 

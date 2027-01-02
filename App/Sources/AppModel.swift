@@ -2,11 +2,11 @@ import SwiftUI
 import Network
 import UserNotifications
 import BackgroundTasks
-import LocalAuthentication
 import HearthAPI
 import HearthAuth
 import HearthCache
 import HearthChatKit
+import HearthEntry
 
 /// The app's state: signed out (the onboarding), or one or more attached accounts -- each a suite with its session,
 /// API, index, copy on the device and outbox (`AccountContext`) -- one of them active: the one Mail, Drive, Notes and
@@ -90,7 +90,8 @@ final class AppModel {
     /// The whole store; each account sees its part (`Cache.scoped`).
     let rootCache: Cache
     let endpoints = OAuthEndpoints()
-    let lock = AppLock()
+    /// The phone's Entry Code (optional): the gate in front of the whole app (`EntryGate`).
+    let entry = EntryGate()
     private let sessionStore: SessionStore
     private let monitor = NWPathMonitor()
     private var webSignIn: WebSignIn?
@@ -114,7 +115,7 @@ final class AppModel {
         if args.contains("-HearthResetState") {
             sessionStore.removeAllAccounts()
             rootCache.clearAll()
-            for k in ["lockEnabled", "notifyNewMail", Appearance.key, SignInMode.key, Self.activeKey, SwipeAction.rightKey, SwipeAction.leftKey, RemotePolicy.key, ShowAs.key, "suggestPhoneContacts"] { UserDefaults.standard.removeObject(forKey: k) }
+            for k in ["lockEnabled", EntryGate.oldLockKey, "notifyNewMail", Appearance.key, SignInMode.key, Self.activeKey, SwipeAction.rightKey, SwipeAction.leftKey, RemotePolicy.key, ShowAs.key, "suggestPhoneContacts"] { UserDefaults.standard.removeObject(forKey: k) }
             remotePolicy = .default; showAs = .html
             swipeRight = SwipeAction.defaultRight; swipeLeft = SwipeAction.defaultLeft
             for k in UserDefaults.standard.dictionaryRepresentation().keys where k.hasPrefix("tabOrder:") || k.hasPrefix("mailFilter:") || k.hasPrefix("attachmentFolder:") || k.hasPrefix("remoteImages:") || k.hasPrefix("leftOnPhoneAsked:") { UserDefaults.standard.removeObject(forKey: k) }
@@ -122,28 +123,22 @@ final class AppModel {
             try? FileManager.default.removeItem(at: ImportLedger.defaultFolder)
             // chat of a fresh install: no store, no Keychain secret, no hint (the Simulator has no enclave key)
             try? FileManager.default.removeItem(at: ChatFiles.folder)
-            for svc in [EnclaveSecret.service, ChatEpochStore.service, ChatHintStore.service, PendingRemovalStore.service, KeychainSessionKeys.service, KeychainRollbackFloor.service] {
+            for svc in [ChatDeviceKey.service, ChatEpochStore.service, ChatHintStore.service, PendingRemovalStore.service] + LegacyChatItems.services {
                 SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: svc] as CFDictionary)
             }
+            // the Entry Code of a fresh install: none
+            KeychainEntryStorage.eraseAll()
+            entry.reset()
             UserDefaults.standard.removeObject(forKey: ChatModel.notifyKey)
         }
         // `-HearthDemoAccounts` (the UI tests, with -HearthSimulateOffline): two attached accounts with copies of their
         // inboxes, nothing asked of a suite
         if args.contains("-HearthDemoAccounts") { DemoAccounts.seed(store: sessionStore, cache: rootCache) }
         // `-HearthDemoChatDropSecret`: the first demo account's chat key gone from the Keychain while its store stays
-        // (a restore from a backup): chat must say it cannot be opened, never count a wrong passcode
-        if args.contains("-HearthDemoChatDropSecret") { EnclaveSecret.erase(account: DemoAccounts.first.id) }
+        // (a restore from a backup): chat must say it has been reset, never open
+        if args.contains("-HearthDemoChatDropSecret") { ChatDeviceKey.erase(account: DemoAccounts.first.id) }
         // `-HearthDemoChatForgetEpoch`: the first demo account's chat store as the alpha made it: no epoch recorded beside it
         if args.contains("-HearthDemoChatForgetEpoch") { ChatEpochStore.remove(account: DemoAccounts.first.id) }
-        // `-HearthDemoChatSnapshot` / `-HearthDemoChatRollback`: keep a copy of the first demo account's chat store, and
-        // later put that older copy back (a restored backup): the rollback floor must refuse it
-        let demoStore = ChatFiles.folder.appendingPathComponent("\(DemoAccounts.first.id).store")
-        let snapshot = FileManager.default.temporaryDirectory.appendingPathComponent("chat-demo-snapshot.store")
-        if args.contains("-HearthDemoChatSnapshot") { try? FileManager.default.removeItem(at: snapshot) }
-        if args.contains("-HearthDemoChatRollback"), FileManager.default.fileExists(atPath: snapshot.path) {
-            try? FileManager.default.removeItem(at: demoStore)
-            try? FileManager.default.copyItem(at: snapshot, to: demoStore)
-        }
         // `-HearthDemoAddressBook` (with the demo accounts): the first one's calendar and contacts, from its copy
         if args.contains("-HearthDemoAddressBook") { DemoAddressBook.seed(cache: rootCache) }
         // `-HearthDemoSentCopy` (with the demo accounts, offline too): the first account's copy of Sent;
@@ -209,6 +204,7 @@ final class AppModel {
             }
         }
         monitor.start(queue: DispatchQueue(label: "hearth.network"))
+        wireEntry()
     }
 
     // MARK: the active account, as the screens read it
@@ -254,12 +250,13 @@ final class AppModel {
         }
         guard !accounts.isEmpty else {
             phase = .signedOut
+            entry.started(hasAccounts: false)
             return
         }
         let remembered = UserDefaults.standard.string(forKey: Self.activeKey)
         activeId = context(remembered ?? "")?.id ?? accounts.first?.id
         phase = .signedIn
-        lock.lockOnColdStart()
+        entry.started(hasAccounts: true)
         if TestHooks.arguments.contains("-HearthNotifyOnForeground") {
             notifyNewMail = true
             _ = await Notifier.requestPermission()
@@ -408,7 +405,8 @@ final class AppModel {
     /// Discovery, registration (once per suite), the login in the web sheet, the code exchange, the index. The
     /// account is attached beside the others (the same suite and address again: its tokens are replaced) and becomes
     /// the active one.
-    func signIn(domain: String, email: String?) async {
+    @discardableResult
+    func signIn(domain: String, email: String?, forceLogin: Bool = false) async -> Bool {
         signInError = nil
         signingIn = true
         defer { signingIn = false }
@@ -426,18 +424,19 @@ final class AppModel {
                 sessionStore.saveClientId(clientId, for: suite.baseDomain, redirect: redirect)
             }
             let hint = email.flatMap { ConnectLink.looksLikeEmail($0) ? $0 : nil }
-            let request = AuthorizationRequest(oauth: found.oauth, suite: suite, clientId: clientId, redirectUri: redirect, loginHint: hint)
+            let request = AuthorizationRequest(oauth: found.oauth, suite: suite, clientId: clientId, redirectUri: redirect, loginHint: hint, forceLogin: forceLogin)
             let web = WebSignIn(ephemeral: signInMode == .private)
             webSignIn = web
             guard let callback = try await web.run(request) else {
                 // closed without an answer: perhaps the login did not know this app any more (its client removed
                 // at the suite); the next attempt registers it again
                 sessionStore.forgetClientId(for: suite.baseDomain, redirect: redirect)
-                return
+                return false
             }
             switch request.parse(callback: callback) {
             case .denied(let why):
                 signInError = why
+                return false
             case .code(let code):
                 let tokens = try await endpoints.exchange(found.oauth, clientId: clientId, code: code, verifier: request.pkce.verifier, redirectUri: redirect)
                 let tokenSet = TokenSet.from(tokens, now: Date().timeIntervalSince1970)
@@ -453,7 +452,6 @@ final class AppModel {
                 if let i = accounts.firstIndex(where: { $0.id == id }) { accounts[i] = ctx } else { accounts.append(ctx) }
                 await refreshIndex(ctx)
                 connect = nil
-                lock.afterSignIn()
                 activeId = id
                 UserDefaults.standard.set(id, forKey: Self.activeKey)
                 phase = .signedIn
@@ -463,9 +461,11 @@ final class AppModel {
                 await checkMail(ctx, notify: false)
                 await updateBadge()
                 startForegroundPoll()
+                return true
             }
         } catch {
             signInError = userMessage(error)
+            return false
         }
     }
 
@@ -503,6 +503,8 @@ final class AppModel {
             phase = .signedOut
             showModifyDomains = false
             stopForegroundPoll()
+            // the last account went, the person's own sign-out or the suite's: nothing is left to guard
+            entry.reset()
         }
         refreshTick += 1
         Task { await updateBadge() }
@@ -620,7 +622,9 @@ final class AppModel {
         }
         let new = MailPoll.newMessages(changes, hadCursor: kept != nil)
         if notify && notifyNewMail {
-            for m in new.prefix(5) { await Notifier.post(m, account: ctx) }
+            // while the app asks for its Entry Code (or would by now) a notification says only that mail came
+            if entry.asksNow { await Notifier.postPrivate(count: new.count, first: new[0], account: ctx) }
+            else { for m in new.prefix(5) { await Notifier.post(m, account: ctx) } }
         }
         if !new.isEmpty && ctx.id == active?.id { refreshTick += 1 }
         return new
@@ -655,13 +659,6 @@ final class AppModel {
         let models = Array(chatModels.values)
         Task {
             for c in models { await c.lockForBackground() }
-            // `-HearthDemoChatSnapshot` (the UI tests): the store as written at the first trip to the background
-            if TestHooks.arguments.contains("-HearthDemoChatSnapshot") {
-                let snap = FileManager.default.temporaryDirectory.appendingPathComponent("chat-demo-snapshot.store")
-                if !FileManager.default.fileExists(atPath: snap.path) {
-                    try? FileManager.default.copyItem(at: ChatFiles.folder.appendingPathComponent("\(DemoAccounts.first.id).store"), to: snap)
-                }
-            }
             app.endBackgroundTask(bg)
         }
     }
@@ -681,6 +678,52 @@ final class AppModel {
     }
 
     func chatUnreadChanged() { chatUnread = chatModel()?.unread ?? 0 }
+
+    // MARK: the Entry Code (0.15.0)
+
+    /// The gate's hooks, set once the model exists: chat closes in memory when the app is closed behind the code, and
+    /// opens again by itself when the right code is typed; the realm's numbers come from the active account.
+    func wireEntry() {
+        entry.rulesSource = { [weak self] in self?.active?.entryCodeRules ?? EntryCodeRules() }
+        entry.onClosed = { [weak self] in
+            guard let self else { return }
+            let models = Array(self.chatModels.values)
+            Task { for c in models { await c.lockForBackground() } }
+        }
+        entry.onOpened = { [weak self] in
+            guard let self else { return }
+            Task {
+                await Notifier.removePrivate()
+                await self.chatModel()?.cameToForeground()
+            }
+        }
+    }
+
+    /// The first offer of an Entry Code: once after signing in (and once after the update for people who had the old lock), never
+    /// over the code screen, and not in the UI tests that say `-HearthEntryOffer off`.
+    var showEntryOffer: Bool {
+        guard phase == .signedIn, entry.offerPending, !entry.hasCode, !entry.locked else { return false }
+        let a = TestHooks.arguments
+        if let i = a.firstIndex(of: "-HearthEntryOffer"), i + 1 < a.count, a[i + 1] == "off" { return false }
+        return true
+    }
+
+    /// The hidden lock (a long press on the title).
+    func hiddenLock() { entry.hiddenLock() }
+
+    /// "Forgot it?": sign in again (the suite's own page, password and second factor; `prompt=login`), then the person
+    /// chooses a new code. Nothing is lost: the account is the same one.
+    func forgotEntryCode() async {
+        guard let ctx = active else { return }
+        entry.forgotError = nil
+        entry.forgotBusy = true
+        defer { entry.forgotBusy = false }
+        // `-HearthEntryForgotDemo` (the UI tests): the sign-in answers at once
+        let ok = TestHooks.arguments.contains("-HearthEntryForgotDemo")
+            ? true : await signIn(domain: ctx.baseDomain, email: ctx.address, forceLogin: true)
+        if ok { entry.choosingNew = true }
+        else { entry.forgotError = signInError ?? String(localized: "You were not signed in again, so the Entry Code stays as it is.") }
+    }
 
     /// Chat devices this phone gave up while the realm could not be told (Forget offline, an erase after wrong
     /// passcodes, an earlier install): tried again for every attached account; those of an account no longer attached
@@ -764,6 +807,30 @@ enum Notifier {
         try? await UNUserNotificationCenter.current().add(r)
     }
 
+    /// The Entry Code is being asked: no sender, no subject, no address -- "New mail", or how many. One per account, replaced
+    /// by the next; a tap opens the app (which asks for the code first) at the first new message.
+    @MainActor
+    static func postPrivate(count: Int, first m: MailChange, account ctx: AccountContext) async {
+        let route = MailNotificationRoute(account: ctx.id, mailbox: "INBOX", uid: m.uid)
+        let c = UNMutableNotificationContent()
+        c.title = EntryNotice.title
+        c.body = EntryNotice.body(count: count)
+        c.sound = .default
+        c.userInfo = route.userInfo
+        c.threadIdentifier = "mail-\(ctx.id)"
+        let r = UNNotificationRequest(identifier: Self.privateIdentifier(ctx.id), content: c, trigger: nil)
+        try? await UNUserNotificationCenter.current().add(r)
+    }
+
+    static func privateIdentifier(_ account: String) -> String { "mail-private-\(account)" }
+
+    /// The private notifications, gone once the code was right (their "New mail" is read in the app now).
+    static func removePrivate() async {
+        let center = UNUserNotificationCenter.current()
+        let shown = await center.deliveredNotifications().map(\.request.identifier).filter { $0.hasPrefix("mail-private-") }
+        center.removeDeliveredNotifications(withIdentifiers: shown)
+    }
+
     /// A detached account's notifications, shown or waiting, gone.
     static func remove(account: String) async {
         let center = UNUserNotificationCenter.current()
@@ -773,77 +840,6 @@ enum Notifier {
         let waiting = await center.pendingNotificationRequests()
             .filter { ($0.content.userInfo["account"] as? String) == account || ($0.content.userInfo["alarmAccount"] as? String) == account }.map(\.identifier)
         center.removePendingNotificationRequests(withIdentifiers: waiting)
-    }
-}
-
-/// The lock: Face ID / Touch ID / the passcode (`LocalAuthentication`), OFF unless the person turns it on in
-/// Settings (0.10.1, Gardner: a lock by default was pointless), then asked on a cold start and after five minutes
-/// away. A device with no passcode cannot lock; Settings says so.
-///
-/// The rule for an install from before 0.10.1, where the lock was on by default: `lockEnabled` is written only by
-/// Settings' toggle (`SettingsView`), so a stored value IS the person's own choice and is kept as it is (on or off);
-/// no stored value means the old default nobody chose, and that is now off. No migration step or marker is needed.
-@MainActor
-@Observable
-final class AppLock {
-    var locked = false
-    var failure: String?
-    private var wentAway: Date?
-    static let awayLimit: TimeInterval = 5 * 60
-
-    /// `-HearthLock on|off` (the UI tests) wins over the setting for one launch.
-    private let override: Bool? = {
-        let a = TestHooks.arguments
-        guard let i = a.firstIndex(of: "-HearthLock"), i + 1 < a.count else { return nil }
-        return a[i + 1] == "on"
-    }()
-
-    /// Off when the person never chose (see the type's note: only Settings' toggle writes `lockEnabled`).
-    static let defaultEnabled = false
-
-    var enabled: Bool {
-        get { override ?? (UserDefaults.standard.object(forKey: "lockEnabled") as? Bool ?? Self.defaultEnabled) }
-        set { UserDefaults.standard.set(newValue, forKey: "lockEnabled"); if !newValue { locked = false } }
-    }
-
-    var available: Bool { LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) }
-
-    var biometryName: String {
-        let c = LAContext()
-        _ = c.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil)
-        switch c.biometryType {
-        case .faceID: return "Face ID"
-        case .touchID: return "Touch ID"
-        case .opticID: return "Optic ID"
-        default: return String(localized: "the passcode")
-        }
-    }
-
-    func lockOnColdStart() { if enabled && available { locked = true } }
-    func afterSignIn() { wentAway = nil }
-    func wentToBackground() { wentAway = Date() }
-
-    func cameBack() {
-        if let w = wentAway, enabled, available, Date().timeIntervalSince(w) >= Self.awayLimit { locked = true }
-        wentAway = nil
-    }
-
-    /// Whether a background spell of `seconds` locks (for the tests).
-    static func shouldLock(enabled: Bool, available: Bool, away seconds: TimeInterval) -> Bool {
-        enabled && available && seconds >= awayLimit
-    }
-
-    func unlock() async {
-        failure = nil
-        let c = LAContext()
-        do {
-            if try await c.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: String(localized: "Unlock \(AppConfig.appName)")) {
-                locked = false
-            }
-        } catch {
-            failure = error.localizedDescription
-            if !available { locked = false }
-        }
     }
 }
 

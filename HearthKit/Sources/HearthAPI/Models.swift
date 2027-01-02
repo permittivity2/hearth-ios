@@ -42,12 +42,40 @@ public struct Account: Codable, Sendable, Hashable {
     public var token: TokenInfo?
     /// "Your space": mail and drive used and their limits (hearthd 0.122.0).
     public var space: AccountSpace?
+    /// The realm's name as a person knows it ("MailMasker"), hearthd 0.148.0; nil from an older realm.
+    public var realmName: String?
+    /// The optional service "<realm name> Vault" (hearthd 0.148.0): only read here; enrolling is not built yet.
+    public var vault: AccountVault?
     public init(email: String, displayName: String? = nil) { self.email = email; self.displayName = displayName }
 }
 
 public struct AccountApp: Codable, Sendable, Hashable {
     public var connectUrl: String?
     public var githubUrl: String?
+    /// The realm's numbers for the phone's Entry Code (hearthd 0.148.0); an app that does not find them uses 15 and 40320.
+    public var entryCode: EntryCodeRules?
+}
+
+/// `app.entry_code`: the default and the longest time the app may be away before the Entry Code is asked again.
+public struct EntryCodeRules: Codable, Sendable, Hashable {
+    public var defaultTimeoutMinutes: Int?
+    public var maxTimeoutMinutes: Int?
+    public init(defaultTimeoutMinutes: Int? = nil, maxTimeoutMinutes: Int? = nil) {
+        self.defaultTimeoutMinutes = defaultTimeoutMinutes; self.maxTimeoutMinutes = maxTimeoutMinutes
+    }
+    public static let fallbackDefault = 15
+    public static let fallbackMax = 40_320
+    /// The default in force (the realm's, else 15) and the maximum (the realm's, else 40320); the default never above it.
+    public var effectiveMax: Int { Swift.max(1, maxTimeoutMinutes ?? Self.fallbackMax) }
+    public var effectiveDefault: Int { Swift.min(Swift.max(1, defaultTimeoutMinutes ?? Self.fallbackDefault), effectiveMax) }
+}
+
+/// `vault`: whether the realm's optional Vault is available to this account and whether the account enrolled. Read
+/// only; the app shows nothing of it yet.
+public struct AccountVault: Codable, Sendable, Hashable {
+    @LooseBool public var available: Bool
+    public var availableUntil: String?
+    @LooseBool public var enrolled: Bool
 }
 
 public struct TokenInfo: Codable, Sendable, Hashable {

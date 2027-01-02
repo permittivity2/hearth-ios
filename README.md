@@ -8,12 +8,11 @@ that sends when the network is back), your drive (folders by id, open in Quick L
 from Photos or Files -- big files in parts -- new folder, rename, trash, a share link or the file itself through
 iOS's share sheet), your notes (search, read as Markdown, edit, new, share the text), your contacts and calendar
 (0.6.0) and a Search tab over everything the suite searches (mail, notes, files, calendar, contacts); each list
-kept on the device so it opens at once; a best-effort check for new mail with a local notification; a Face ID /
-passcode lock; the suite's invite box (0.4.0); **Hearth Chat** (0.13.0, alpha: end-to-end encrypted, its own
-passcode; `docs/chat.md`). Native Swift 6 and SwiftUI, iOS 17 or newer, in the
+kept on the device so it opens at once; a best-effort check for new mail with a local notification; an optional **Entry Code** (0.15.0: a code or pictures that opens the app; `docs/entry-code.md`); the suite's invite box (0.4.0); **Hearth Chat** (0.13.0, alpha: end-to-end encrypted; since 0.15.0 it opens with this phone's own key and nothing is typed;
+`docs/chat.md`). Native Swift 6 and SwiftUI, iOS 17 or newer, in the
 suite's skin -- light, dark, or as the system is (Settings, Appearance; System by default). Apache-2.0.
 
-**Supported devices:** iOS 17.0 or newer (the deployment target); **iOS 18 / iPhone XR** is the oldest phone it is tested for (Gardner's test phone, A12). Newer APIs are used only behind `#available` with a fallback (the compiler holds every call to the iOS 17.0 target): the iPad's top bar with Search as a search tab needs iOS 18 (iOS 17 has the plain tab bar); one iOS 26 refinement of the mail list falls back to the plain list. Hardware is asked at run time: the lock uses Face ID / Touch ID / the passcode as `LAContext` reports (none: the lock is off, Settings says so), the QR scanner only where VisionKit's DataScanner is supported and allowed (else the link is typed or opened), notifications only once allowed. Nothing uses Apple Intelligence, Writing Tools, Live Activities, the Action button, LiDAR or ARKit.
+**Supported devices:** iOS 17.0 or newer (the deployment target); **iOS 18 / iPhone XR** is the oldest phone it is tested for (Gardner's test phone, A12). Newer APIs are used only behind `#available` with a fallback (the compiler holds every call to the iOS 17.0 target): the iPad's top bar with Search as a search tab needs iOS 18 (iOS 17 has the plain tab bar); one iOS 26 refinement of the mail list falls back to the plain list. Hardware is asked at run time: the QR scanner only where VisionKit's DataScanner is supported and allowed (else the link is typed or opened), notifications only once allowed. Nothing uses Apple Intelligence, Writing Tools, Live Activities, the Action button, LiDAR or ARKit.
 
 The stock build is Silver Linings' (`com.silverliningsllc.hearth`); nothing else in the code names a suite -- a fork
 sets its own name, colour, default suite and bundle id in one file (below). It is published as source only: no
@@ -256,6 +255,18 @@ App Store build, no IPA.
   a phone that thinks it is set up erase the store and the phone's own secret and lead into the setup ("Chat has been
   reset. Set it up again."). `setup_epoch` is sent when a device is added. No "Change the passcode" any more. Parity:
   Android ships the same release; both major 0.
+- **0.15.0**: **chat on the device key, and the Entry Code** (hearth-chat-core 0.3.0, hearthd 0.148.0; parity: Hearth for
+  Android 0.20.0, the same major, 0). Chat opens with this phone's own key (Keychain, sealed to the Secure Enclave where
+  there is one) and **nothing is typed**: first use is one sentence ("Only the people in a chat can read it. Not even
+  <realm name>.") and one button; the four words, the chat passcode, the unlock window, the wipe and the chat lock screen are
+  gone (the words and the recovery sheet are kept, unwired, for the optional "<realm name> Vault" later); chat is reset, with
+  one button, when the relay's epoch moved, the store is an alpha one or its key is lost (`docs/chat.md`). **The Entry Code**
+  (phones only, optional, `docs/entry-code.md`) replaces the Face ID lock: 4 to 32 characters, or 4 to 10 pictures from 24
+  animals, 24 cars and things that go, or 24 foods; asked after a cold start, after the entry timeout (the realm's 15
+  minutes by default, the person's own up to 28 days, typed as `2d4h5m`) and after a long press on the title; wrong tries wait
+  10 minutes, then longer, up to 100 years; **Forgot it?** signs in again and chooses a new code; the app switcher's picture
+  is blank and notifications say only "New mail" while it asks; the code goes with the last account. The Face ID switch and
+  its usage string are removed.
 - **The connect link** `https://account.<bd>/app/connect?u=<email>` and `hearth://connect?bd=<bd>&u=<email>` fill
   the suite and the address; the address goes to the login as `login_hint`. The QR scanner (VisionKit) reads the
   same link. Typing the base domain works too. See `docs/connect-link.md`.
@@ -349,7 +360,7 @@ the row gone within two seconds, Select with Read, Unread, Archive and Delete (a
 not bring them back), Light and Dark, the share sheet with a drive link and with a note's text, the Search tab
 opening a note, and both sign-in sheets (`HEARTH_SIGNIN_MODE=private|safari`).
 
-Not provable without an iPhone, and so **not proven**: Face ID itself (the Simulator asks for the passcode), the
+Not provable without an iPhone, and so **not proven**: the Secure Enclave sealing of chat's device key (the Simulator has none), the app switcher's blank picture and the locked notifications on a real device (the logic is tested, the system's snapshot is not read), the
 **background refresh** (`BGAppRefreshTask` runs when iOS decides; the Simulator does not schedule it on its own),
 the Keychain after a reboot and before the first unlock, the camera (the QR scanner is coded with VisionKit's
 `DataScannerViewController` but the Simulator has no camera: the connect link is opened with `simctl openurl`
@@ -401,9 +412,8 @@ Made where the plan left it open (`tracker/open/2026-12-19_feature_apple-app/pla
   person asks for it, not at the first launch.
 - **The iPhone's mail is a stack** (INBOX first, the folders in a menu); the iPad's is a three-column split view.
   On iOS 18+ the iPad's tab bar becomes a sidebar.
-- **The lock** is `LocalAuthentication`'s `deviceOwnerAuthentication` (Face ID / Touch ID with the passcode as the
-  fallback), off by default since 0.10.1 (Settings turns it on; an older install keeps what its owner chose there),
-  asked at a cold start and after five minutes away; a device with no passcode cannot lock.
+- **The lock** is the optional Entry Code since 0.15.0 (`docs/entry-code.md`): nothing else opens the app, not Face ID. The
+  Face ID / passcode lock of 0.10.1-0.14.0 is gone.
 - **A forward** carries the text, not the original's attachments (save them and attach them). A draft holds text
   only (the API's rule).
 - Strings are SwiftUI's localizable literals and `String(localized:)`, with `Localizable.xcstrings` (English) as

@@ -119,11 +119,11 @@ final class ResetSink: @unchecked Sendable {
 /// One device of the account on this phone, around hearth-chat-core (`ChatClient`, the MLS device) and its encrypted
 /// store (`ChatStore`) -- the twin of the web client's `engine.js`, with the same records (`ChatNS`) and the same
 /// words. Every value it keeps -- the MLS state, the cursor, the conversations' names and previews, every message, the
-/// reactions, the verified marks, the search index -- is in the store, encrypted under a data key wrapped by
-/// Argon2id(the Hearth passcode) mixed with `EnclaveSecret`. Nothing is logged; no text leaves but to the screen.
+/// reactions, the verified marks, the search index -- is in the store, encrypted under a data key wrapped by this
+/// phone's device key (`ChatDeviceKey`, in the Keychain, sealed to the Secure Enclave where there is one). Nothing is
+/// typed to open it. Nothing is logged; no text leaves but to the screen.
 ///
-/// The core's calls block (Argon2id at unlock about a quarter of a second): the engine is no main-actor type, its
-/// methods run on the concurrency pool, serialised by `ChatGate`.
+/// The engine is no main-actor type: its methods run on the concurrency pool, serialised by `ChatGate`.
 final class ChatEngine: @unchecked Sendable {
     let account: String
     let address: String
@@ -145,23 +145,20 @@ final class ChatEngine: @unchecked Sendable {
 
     /// The name this phone suggests for itself at first use ("iPhone", "iPad").
     let deviceLabel: String
-    /// Everything of chat this account keeps in the Keychain beside the store: the device secret (and its enclave key),
-    /// the cached unlock's session secret, the rollback floor. (The hint and the pending removals are kept apart.)
+    /// Everything of chat this account keeps in the Keychain beside the store: the device key (and its enclave key), the
+    /// recorded epoch, and whatever the words-locked alpha left. (The hint and the pending removals are kept apart.)
     static func eraseKeychain(_ account: String) {
         ChatEpochStore.remove(account: account)
-        EnclaveSecret.erase(account: account)
-        KeychainSessionKeys.erase(account: account)
-        KeychainRollbackFloor.erase(account: account)
+        ChatDeviceKey.erase(account: account)
+        LegacyChatItems.erase(account: account)
     }
 
     /// The realm (its base domain), for a pending removal.
     let realm: String
-    let secret: EnclaveSecret
 
     init(account: String, address: String, realm: String, relay: any ChatTransport, deviceLabel: String, demo: Bool = false) {
         self.account = account
         self.realm = realm
-        self.secret = EnclaveSecret(account: account)
         self.deviceLabel = deviceLabel
         self.address = ChatRecords.normalize(address)
         let sink = ResetSink()
@@ -196,20 +193,52 @@ final class ChatEngine: @unchecked Sendable {
     private func theStore() throws -> ChatStore {
         if let s = store { return s }
         let path = try ChatFiles.storePath(account: account)
-        let s = try ChatStore.open(path: path, secret: secret, boot: AppleBootId())
-        // 0.1.2: the daily/weekly window's session secret in the Keychain (per boot, until the window ends), and the
-        // highest generation seen (an older store file is refused)
-        try s.setSessionKeys(keys: KeychainSessionKeys(account: account))
-        try s.setRollbackFloor(floor: KeychainRollbackFloor(account: account))
+        let s = try ChatStore.open(path: path)
         store = s
         return s
     }
 
-    func status() async throws -> LockStatus {
-        try await op { try theStore().status() }
+    /// What the store on this phone is.
+    enum StoreState: Equatable {
+        /// No store: first use.
+        case absent
+        /// Open (the device key was given).
+        case open
+        /// A store this phone cannot open, and never will: an alpha (words-locked) one, a lost or other device key, a
+        /// file changed outside the app. Chat is reset (copy deck 9.5).
+        case mustReset
     }
 
-    var unlocked: Bool { client != nil && ((try? store?.isLocked()) == false) }
+    /// Opens the store with the device key, with nothing typed (the twin of the web client's and the terminal's).
+    func openStore() async -> StoreState {
+        (try? await op { try openLocked() }) ?? .mustReset
+    }
+
+    private func openLocked() throws -> StoreState {
+        let s = try theStore()
+        if try s.isOpen() { return .open }
+        switch try s.format() {
+        case .absent: return .absent
+        case .old: return .mustReset
+        case .current:
+            var key: Data
+            do { key = try ChatDeviceKey.load(account: account) } catch is ChatDeviceKey.Gone { return .mustReset }
+            defer { ChatDeviceKey.zero(&key) }
+            do {
+                try s.openWithDeviceKey(deviceKey: key)
+            } catch ChatError.WrongDeviceKey {
+                return .mustReset
+            } catch ChatError.OldFormat {
+                return .mustReset
+            } catch ChatError.Storage {
+                // the file changed outside the app (a MAC failed): never opened
+                return .mustReset
+            }
+            return .open
+        }
+    }
+
+    var isOpen: Bool { client != nil && ((try? store?.isOpen()) == true) }
 
     private func flushed() throws {
         guard let s = store else { return }
@@ -228,9 +257,10 @@ final class ChatEngine: @unchecked Sendable {
     /// unknown (any other failure: first use waits).
     func identityCheck() async -> IdentityCheck { await IdentityCheck.run(relay: relay, address: address) }
 
-    /// First use. Asked again here, whatever the screen showed: an unknown answer stops it, an existing identity is
-    /// replaced only when the person said so (`replaceExisting`).
-    func create(passcode: Passcode, window: UnlockWindow, wipeAfter: UInt32, label: String, replaceExisting: Bool) async throws {
+    /// First use: a NEW device key from the core (kept in the Keychain), the store made with it, the device registered and its
+    /// identity published. Asked again here, whatever the screen showed: an unknown answer stops it, an existing identity
+    /// is replaced only when the person said so (`replaceExisting`).
+    func create(label: String, replaceExisting: Bool) async throws {
         try await op {
             let s = try theStore()
             if try s.exists() { throw ChatProblem("A chat store exists on this phone already.") }
@@ -244,13 +274,15 @@ final class ChatEngine: @unchecked Sendable {
             // that stops half-way is resumed, never taken for an alpha store)
             let epoch = try await SetupEpoch.read(relay: relay) ?? 0
             // what an earlier install left in the Keychain (it outlives the app): its device is removed from the
-            // realm (retried until it answers), its hint goes, and the new store gets a fresh secret
+            // realm (retried until it answers), its hint goes, and the new store gets a fresh key
             if let old = ChatHintStore.load(account: account) {
                 PendingRemovalStore.add(PendingRemoval(account: account, realm: realm, device: old.device))
                 ChatHintStore.remove(account: account)
             }
             Self.eraseKeychain(account)
-            try secret.creating { try s.create(passcode: passcode, window: window, wipeAfter: wipeAfter) }
+            var key = try ChatDeviceKey.make(account: account)
+            defer { ChatDeviceKey.zero(&key) }
+            try s.createWithDeviceKey(deviceKey: key)
             ChatEpochStore.save(epoch, account: account)
             ChatFiles.protect(account: account)
             try await register(label: label)
@@ -319,25 +351,10 @@ final class ChatEngine: @unchecked Sendable {
         onChange?([], 0)
     }
 
-    // MARK: the lock
+    // MARK: opening and closing (nothing is typed)
 
-    func unlock(_ passcode: Passcode) async throws {
-        try await op {
-            let s = try theStore()
-            do { try s.unlock(passcode: passcode) } catch ChatError.Wiped { wipedHere(); throw ChatError.Wiped }
-            try await afterUnlock()
-        }
-    }
-
-    /// Within the unlock window and the same boot: no passcode (never after a restart, never after Lock now).
-    func resume() async throws {
-        try await op {
-            try theStore().resume()
-            try await afterUnlock()
-        }
-    }
-
-    private func afterUnlock() async throws {
+    /// The store is open: the client is loaded, the device registered if setup stopped half-way, the hint written.
+    func afterOpen() async throws {
         let s = try theStore()
         client = try s.loadClient()
         me = getJ(ChatMe.self, ChatNS.state, "me")
@@ -349,6 +366,10 @@ final class ChatEngine: @unchecked Sendable {
         // a cleanup that failed at setup is tried again at each start until it is done
         if me?.staleCleaned != true { await cleanupStaleDevices() }
         Task { try? await self.refillKeyPackages() }
+    }
+
+    func open() async throws {
+        try await op { try await afterOpen() }
     }
 
     /// Setting chat up again (hearth-chat-core 0.1.1): the account's devices the new signed list does not name are
@@ -379,32 +400,14 @@ final class ChatEngine: @unchecked Sendable {
         }
     }
 
-    /// The app left the foreground: the keys in memory overwritten; a daily/weekly unlock stays cached for `resume`.
-    func lock() async {
+    /// The app left the foreground (or the Entry Code is being asked): the store is written and closed in memory, the keys
+    /// overwritten. The device key stays in the Keychain; the next open needs no typing.
+    func close() async {
         _ = try? await op {
             if let c = client { try? store?.saveClient(client: c) }
             client = nil
-            try? store?.lock()
+            try? store?.closeStore()
         }
-    }
-
-    /// Lock now: the cached unlock goes too (the next open asks whatever the window).
-    func lockHard() async {
-        _ = try? await op {
-            if let c = client { try? store?.saveClient(client: c) }
-            client = nil
-            try? store?.lockHard()
-        }
-    }
-
-    /// The store erased itself (wipe after N wrong passcodes): the Keychain items go, and the device leaves the account
-    /// (a pending removal, tried until the realm answers).
-    private func wipedHere() {
-        let hint = ChatHintStore.load(account: account)
-        client = nil; me = nil; store = nil
-        Self.eraseKeychain(account)
-        ChatHintStore.remove(account: account)
-        if let d = hint?.device { PendingRemovalStore.add(PendingRemoval(account: account, realm: realm, device: d)) }
     }
 
     /// The pending removals of this account, tried now (answers how many are left).
@@ -1098,18 +1101,7 @@ final class ChatEngine: @unchecked Sendable {
         _ = try await relay.call("DELETE", "/devices/\(id)")
     }
 
-    func setLock(window: UnlockWindow, wipeAfter: UInt32) async throws {
-        try await op { try theStore().setPolicy(window: window, wipeAfter: wipeAfter); ChatFiles.protect(account: account) }
-    }
-
-    func changePasscode(old: Passcode, new: Passcode) async throws {
-        try await op {
-            do { try theStore().changePasscode(old: old, new: new) } catch ChatError.Wiped { wipedHere(); throw ChatError.Wiped }
-            ChatFiles.protect(account: account)
-        }
-    }
-
-    /// Forget chat on this phone: every record here goes, the Keychain secret and the enclave key with them, and the
+    /// Forget chat on this phone: every record here goes, the device key and the enclave key with them, and the
     /// device leaves the account -- at once when the realm answers, else as a pending removal tried at each start and
     /// when the network comes back. Answers whether the realm took it now.
     @discardableResult
@@ -1164,9 +1156,8 @@ final class ChatEngine: @unchecked Sendable {
         return false
     }
 
-    /// The reset (copy deck 9.5): the core erases the store file (`wipeLocalChatStore`), and the phone's own secret goes
-    /// too -- the Keychain items the core cannot reach: the device secret and its enclave key, the unlock's session
-    /// secret, the rollback floor, the hint, the recorded epoch. `queueRemoval`: the relay did not say this (an alpha
+    /// The reset (copy deck 9.5): the core erases the store file (`wipeLocalChatStore`), and the phone's own key goes
+    /// too -- the Keychain items the core cannot reach: the device key and its enclave key, the hint, the recorded epoch. `queueRemoval`: the relay did not say this (an alpha
     /// store found by the phone itself), so the old device, if the relay still lists it, is removed when it answers.
     func resetLocal(queueRemoval: Bool) async {
         _ = try? await op {
@@ -1181,21 +1172,6 @@ final class ChatEngine: @unchecked Sendable {
                 try? wipeLocalChatStore(path: path)
                 try? FileManager.default.removeItem(atPath: path)
             }
-            Self.eraseKeychain(account)
-            ChatHintStore.remove(account: account)
-        }
-        onChange?([], 0)
-    }
-
-    /// The store is here but its key is gone (restored from a backup, the Keychain reset): nothing here can be read.
-    /// The file goes (its device as a pending removal), so chat can be set up again.
-    func dropUnreadableStore() async {
-        _ = try? await op {
-            if let d = ChatHintStore.load(account: account)?.device {
-                PendingRemovalStore.add(PendingRemoval(account: account, realm: realm, device: d))
-            }
-            client = nil; me = nil; cursorValue = ""; store = nil
-            try? FileManager.default.removeItem(atPath: (try? ChatFiles.storePath(account: account)) ?? "")
             Self.eraseKeychain(account)
             ChatHintStore.remove(account: account)
         }

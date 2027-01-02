@@ -7,7 +7,6 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var confirmSignOut = false
     @State private var notify = false
-    @State private var lockOn = AppLock.defaultEnabled
     @State private var cleared = false
     @State private var pickingFolder = false
     @State private var folderTick = 0
@@ -121,14 +120,10 @@ struct SettingsView: View {
                 }
                 .hearthRow()
                 Section {
-                    Toggle("Lock with \(model.lock.biometryName)", isOn: $lockOn)
-                        // written only when the person flips it (not when the page shows the stored value): a stored
-                        // value is their choice (`AppLock`)
-                        .onChange(of: lockOn) { _, v in if v != model.lock.enabled { model.lock.enabled = v } }
-                        .accessibilityIdentifier("lockToggle")
-                    if !model.lock.available {
-                        Text("This device has no passcode, so the app cannot lock.").font(.footnote).foregroundStyle(Theme.secondaryText)
+                    NavigationLink { EntrySettingsView() } label: {
+                        LabeledContent("Entry Code", value: model.entry.hasCode ? String(localized: "On") : String(localized: "Off"))
                     }
+                    .accessibilityIdentifier("entryCodeRow")
                     Toggle("Notify me of new mail", isOn: $notify)
                         .onChange(of: notify) { _, v in
                             model.notifyNewMail = v
@@ -165,7 +160,7 @@ struct SettingsView: View {
             .navigationTitle("Settings")
             .titleWithInvites(String(localized: "Settings"), enabled: model.active?.invites != nil)
             .confirmationDialog("Sign out of \(model.active?.label ?? "")? The app is disconnected from it and its copy on this device is removed.", isPresented: $confirmSignOut, titleVisibility: .visible) {
-                Button("Sign out", role: .destructive) { Task { await model.signOut() } }
+                Button("Sign out", role: .destructive) { Task { await model.signOut() } }.accessibilityIdentifier("confirmSignOut")
             }
             .sheet(isPresented: $pickingFolder) {
                 FolderPicker(title: String(localized: "Attachment folder"), actionLabel: String(localized: "Use this folder"), start: model.attachmentFolder ?? []) { chain in
@@ -176,7 +171,6 @@ struct SettingsView: View {
             .task { await model.refreshAccount() }
             .onAppear {
                 notify = model.notifyNewMail
-                lockOn = model.lock.enabled
                 model.refreshOutboxCount()
             }
         }
