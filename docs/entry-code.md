@@ -44,7 +44,8 @@ Never while the app is in front and in use.
 Press and hold (0.8 seconds) the top of any screen, in the middle of the navigation bar, where the title is. The app closes
 behind the code at once, chat's keys leave memory and its live connection closes. It is never labelled; Settings > Entry Code
 says where it is, in one sentence. It is one recognizer on each window (`HiddenLockRecognizer`), so it works on large titles
-and inline ones alike; it never cancels a touch and never begins on a control, so the bar's buttons keep working. The zone is
+and inline ones alike; it never cancels a touch and never begins on a control, so the bar's buttons keep working (iOS 26 makes the title itself a control,
+`_UINavigationBarTitleControl`: that one is the place to press and is let through). The zone is
 the middle 40 % of the width and the bar's height under the status bar. (On Mail a press there can also open the account
 switcher's menu, which the code screen covers: the menu is still open under it when the app is let in.)
 

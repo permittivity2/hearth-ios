@@ -176,7 +176,10 @@ final class HiddenLockRecognizer: UILongPressGestureRecognizer, UIGestureRecogni
         guard let w = view as? UIWindow, Self.zone(in: w).contains(touch.location(in: w)) else { return false }
         var v: UIView? = touch.view
         while let x = v {
-            if x is UIControl || x is UITextField || x is UITextView { return false }
+            // iOS 26 makes the navigation bar's title a control of its own (`_UINavigationBarTitleControl`): that IS the
+            // place to press, not a button to leave alone
+            if x is UIControl && !String(describing: type(of: x)).contains("NavigationBarTitle") { return false }
+            if x is UITextField || x is UITextView { return false }
             v = x.superview
         }
         return true

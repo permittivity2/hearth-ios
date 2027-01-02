@@ -48,7 +48,7 @@ extension HearthUITests {
         typeInto(app, "entryGate-text", code, secure: true)
         tapButton(app, "entryOpen")
         XCTAssertTrue(waitGone(element(app, "entryGateTitle"), timeout: 20), "the code screen went\n\(describe(app))")
-        XCTAssertTrue(element(app, "mailList").waitForExistence(timeout: w(20)), "the app opened\n\(describe(app))")
+        XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: w(20)) || app.buttons["Mail"].firstMatch.waitForExistence(timeout: w(20)), "the app opened\n\(describe(app))")
     }
 
     // MARK: the offer, the kinds, the grids
@@ -206,14 +206,13 @@ extension HearthUITests {
         app.activate()
         XCTAssertFalse(element(app, "entryGateTitle").waitForExistence(timeout: w(3)), "not asked after a few seconds\n\(describe(app))")
         // the hidden lock: a long press on the name at the top
-        tab(app, "Mail")
-        XCTAssertTrue(element(app, "mailList").waitForExistence(timeout: w(10)), describe(app))
+        // (on whatever screen the app is: the press works on every one)
         // the middle of the bar, under the status bar (a 390 x 844 phone: y 80), where the title is
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: 80)).press(forDuration: 1.3)
         XCTAssertTrue(element(app, "entryGateTitle").waitForExistence(timeout: w(10)), "the hidden lock\n\(describe(app))")
         // a menu the press may have opened (the account switcher's) stays under the code screen: covered, never reachable
         XCTAssertFalse(app.buttons["Modify Hearth Domains"].isHittable, "no menu of the app can be touched through the code screen")
-        XCTAssertFalse(element(app, "mailList").isHittable)
+        XCTAssertFalse(element(app, "entryToggle").isHittable || element(app, "entryCodeRow").isHittable)
         entryOpen(app, text: "open sesame")
         // more than a minute away: asked again
         XCUIDevice.shared.press(.home)

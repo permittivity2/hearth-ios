@@ -256,9 +256,13 @@ struct ChatSettingsView: View {
                 LabeledContent("Encrypted on this phone", value: ChatDeviceKey.enclave ? String(localized: "with this phone\u{2019}s key, in the Secure Enclave") : String(localized: "with this phone\u{2019}s key, in the Keychain (no Secure Enclave here)"))
                 LabeledContent("Chat core", value: coreVersion())
                 Button("Forget chat on this phone", role: .destructive) { confirmForget = true }.accessibilityIdentifier("chatForget")
+            } footer: {
+                Text("Forgetting deletes every message on this phone and removes it from your chat devices.")
+            }
+            Section {
                 Button("Start again", role: .destructive) { confirmStartAgain = true }.accessibilityIdentifier("chatStartAgain")
             } footer: {
-                Text("Forgetting deletes every message on this phone and removes it from your chat devices. Start again does that and makes a new chat device for this phone at once; the people you chat with see your safety number change.")
+                Text("Start again forgets chat here and makes a new chat device for this phone at once; the people you chat with see your safety number change.")
             }
         }
         .hearthList()
