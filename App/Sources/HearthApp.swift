@@ -128,6 +128,8 @@ struct RootView: View {
                     // closed behind the Entry Code: nothing of the app is reachable, for a finger or for VoiceOver
                     .allowsHitTesting(!model.entry.locked)
                     .accessibilityHidden(model.entry.locked)
+                    // and not drawn, so not even one frame of it shows before the code screen's window is up
+                    .opacity(model.entry.locked ? 0 : 1)
                     .overlay {
                         if model.showEntryOffer { EntryOfferView().transition(.opacity) }
                     }
